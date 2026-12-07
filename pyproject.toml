@@ -1,0 +1,54 @@
+[project]
+# The distribution, the command and the import package share one name.
+name = "prosector"
+version = "0.1.0"
+description = "Looks at a file's bytes without running them: its layout and the code a deterministic walk reaches, as text, JSON or one HTML page."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = ["format-inspector==0.1.0", "disassembler==0.1.0"]
+
+[project.urls]
+Source = "https://github.com/0x1da5/prosector"
+Changelog = "https://github.com/0x1da5/prosector/blob/main/CHANGELOG.md"
+
+[project.scripts]
+prosector = "prosector.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build]
+artifacts = ["src/prosector/_bundle/*"] # built by `npm run build`, not committed: build it before the sdist and wheel
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/prosector"]
+
+[tool.uv.workspace]
+members = ["tools/format-inspector", "tools/disassembler"]
+
+[tool.uv.sources]
+format-inspector = { workspace = true }
+disassembler = { workspace = true }
+
+[dependency-groups]
+dev = ["pytest", "pyright", "ruff"]
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+markers = ["slow: a long test (seconds)", "perf: a timing budget; flaky on a loaded machine"]
+testpaths = ["tests", "tools/format-inspector/tests", "tools/disassembler/tests"]
+
+[tool.pyright]
+strict = ["src", "tools/format-inspector/src", "tools/disassembler/src"]
+include = ["src", "tests", "tools/format-inspector/src", "tools/format-inspector/tests", "tools/disassembler/src", "tools/disassembler/tests"]
+# tests/ builds its ELFs with the disassembler's test helper (tests/conftest.py puts it on the path)
+executionEnvironments = [{ root = "tests", extraPaths = ["tools/disassembler/tests"] }, { root = "." }]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]

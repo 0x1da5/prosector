@@ -1,0 +1,147 @@
+"""`prosector report`: one self-contained HTML page with the layout map and the disassembly listing.
+
+Everything is inline: the viewer's built script and CSS (`_bundle/`, from `report/` with `npm run build`), the layout
+model as JSON text, the listing as an HTML table. A Content-Security-Policy lets the page load nothing and run only
+the inlined script (by its hash). Every string from the file is text, never markup: the HTML parts are escaped here
+after `shown`, the model goes in as JSON inside a `type="application/json"` script with `<`, `>` and `&` escaped,
+and the viewer renders it with React, which writes text nodes."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import html
+import json
+from importlib import resources
+from typing import Any
+
+from disassembler import Caps, disassemble
+from format_inspector import layout
+
+from . import __version__
+from .text import Facts, Line, disasm_events, disasm_facts, gap_text, label_text, layout_facts, notes, shown
+
+LINES = 10_000  # instructions listed on the page by default; the rest are counted and the cap said
+
+
+class BundleMissing(Exception):
+    """The viewer's built script is not in the package (a source checkout before `npm run build`)."""
+
+
+def _bundle() -> tuple[str, str]:
+    folder = resources.files("prosector") / "_bundle"
+    try:
+        js = (folder / "report.js").read_text(encoding="utf-8")
+        css = (folder / "report.css").read_text(encoding="utf-8")
+    except (FileNotFoundError, NotADirectoryError) as e:
+        raise BundleMissing(
+            "the report's viewer script is not built: run `npm ci && npm run build` at the repository root"
+        ) from e
+    if "</script" in js.lower() or "</style" in css.lower():  # would end the inline element early
+        raise BundleMissing("the built viewer script holds a closing tag; it cannot be inlined")
+    return js, css
+
+
+def _json_text(obj: Any) -> str:
+    """JSON that stays text inside a script element: no `<`, `>` or `&` (so no `</script>` or `<!--`)."""
+    s = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    for ch, esc in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"), (" ", "\\u2028"), (" ", "\\u2029")):
+        s = s.replace(ch, esc)
+    return s
+
+
+def _hash(text: str) -> str:
+    return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode() + "'"
+
+
+def _e(text: str) -> str:
+    """Already `shown` text, escaped for HTML."""
+    return html.escape(text, quote=True)
+
+
+def _dl(facts: Facts) -> str:
+    rows = "".join(f"<dt>{_e(k)}</dt><dd>{_e(v)}</dd>" for k, v in facts)
+    return f'<dl class="r-facts">{rows}</dl>'
+
+
+def _notes(model: dict[str, Any]) -> str:
+    out = ""
+    for head, items in notes(model):
+        lis = "".join(f"<li>{_e(i)}</li>" for i in items)
+        out += f'<div class="r-notes"><p>{_e(head)}</p><ul>{lis}</ul></div>'
+    return out
+
+
+def _listing(model: dict[str, Any], tsv: bytes, cap: int) -> str:
+    """The listing as a table of at most `cap` instructions, under a line that says how many it shows."""
+    rows: list[str] = []
+    listed = 0
+    for kind, item in disasm_events(model, tsv):
+        if kind == "line":
+            if listed == cap:
+                break
+            listed += 1
+            ln: Line = item
+            rows.append(
+                f'<tr><td>{ln.offset:x}</td><td>{_e(ln.vaddr)}</td><td class="r-bytes">{_e(ln.bytes_spaced)}</td>'
+                f"<td>{_e(ln.instruction)}</td><td>{_e(ln.target or '')}</td></tr>"
+            )
+        elif listed < cap:
+            text = gap_text(item) if kind == "gap" else label_text(item)
+            rows.append(f'<tr class="r-{kind}"><td>{item["offset"]:x}</td><td colspan="4">{_e(text)}</td></tr>')
+    total = int(model.get("instructions", 0))
+    if not total:
+        return '<p class="r-cap">No instructions were decoded.</p>'
+    said = (
+        f"All {total:,} decoded instructions, by file offset."
+        if listed >= total
+        else f"The first {listed:,} of {total:,} decoded instructions, by file offset (the cap of this page);"
+        " `prosector disasm` prints them all."
+    )
+    head = "<tr><th>offset</th><th>address</th><th>bytes</th><th>instruction</th><th>direct target</th></tr>"
+    return (
+        f'<p class="r-cap">{_e(said)}</p><div class="r-scroll"><table class="r-listing">'
+        f"<thead>{head}</thead><tbody>{''.join(rows)}</tbody></table></div>"
+    )
+
+
+def report(data: bytes, name: str, lines: int | None = None, time_s: float | None = None) -> str:
+    """The page for the file `data` (shown as `name`). Same bytes, name and caps: the same page."""
+    js, css = _bundle()
+    model = layout(data)
+    walk = disassemble(data, model, Caps(time_s=time_s))
+    cap = LINES if lines is None else max(0, lines)
+    name = shown(name)
+    title = f"prosector · {name}"
+    csp = f"default-src 'none'; script-src {_hash(js)}; style-src {_hash(css)}; img-src data:; base-uri 'none'; form-action 'none'"
+    sub = f"{len(data):,} bytes · sha256 {hashlib.sha256(data).hexdigest()} · read, never run · prosector {__version__}"
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{_e(csp)}">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{_e(title)}</title>
+<style>{css}</style>
+</head>
+<body>
+<header class="r-head"><h1>{_e(name)}</h1><p class="r-sub">{_e(sub)}</p></header>
+<main>
+<section class="r-sec" aria-labelledby="r-layout"><h2 id="r-layout">Layout</h2>
+{_dl(layout_facts(model))}
+<div id="prosector-layout" class="r-map"></div>
+<noscript><p class="r-cap">The layout map needs JavaScript; `prosector inspect` prints the same facts as text.</p></noscript>
+</section>
+<section class="r-sec" aria-labelledby="r-code"><h2 id="r-code">Code</h2>
+{_dl(disasm_facts(walk.model))}
+{_notes(walk.model)}
+{_listing(walk.model, walk.tsv, cap)}
+</section>
+</main>
+<script type="application/json" id="prosector-layout-data">{_json_text(model)}</script>
+<script>{js}</script>
+</body>
+</html>
+"""

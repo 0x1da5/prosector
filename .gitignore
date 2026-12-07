@@ -1,0 +1,9 @@
+node_modules/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+dist/
+test-results/
+# the report page's built script (npm run build); build it before the wheel
+src/prosector/_bundle/

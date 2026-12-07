@@ -1,0 +1,59 @@
+"""Which Capstone decoder an ELF machine maps to. Facts of the header only: machine, class, endianness, flags."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from . import _cs
+
+EM_SPARC = 2
+EM_386 = 3
+EM_MIPS = 8
+EM_PPC = 20
+EM_PPC64 = 21
+EM_ARM = 40
+EM_SPARCV9 = 43
+EM_X86_64 = 62
+EM_AARCH64 = 183
+EF_ARM_BE8 = 0x00800000  # ARM big-endian data, little-endian code
+
+
+@dataclass(frozen=True)
+class Arch:
+    name: str  # x86 | arm | aarch64 | mips | ppc | sparc
+    mode: str  # "<variant> <code endianness>", e.g. "64 little"
+    cs_arch: int
+    cs_mode: int
+    thumb_mode: int | None  # ARM only: the Capstone mode for Thumb code
+    delay_slot: bool  # the instruction after a branch runs before the branch takes effect (MIPS, SPARC)
+    detail: bool  # flow needs Capstone's detail (ARM: conditions and pc writes)
+
+
+def select(machine: int, cls: int, little: bool, flags: int) -> Arch | str:
+    """The decoder for this header, or why there is none."""
+    end = _cs.MODE_LITTLE if little else _cs.MODE_BIG
+    word = "little" if little else "big"
+    if machine == EM_386:
+        return Arch("x86", "32 little", _cs.X86, _cs.MODE_32, None, False, False)
+    if machine == EM_X86_64:
+        return Arch("x86", "64 little", _cs.X86, _cs.MODE_64, None, False, False)
+    if machine == EM_ARM:
+        # BE8 (ARMv6 and later): data big-endian, instructions little-endian
+        code_little = little or bool(flags & EF_ARM_BE8)
+        cend = _cs.MODE_LITTLE if code_little else _cs.MODE_BIG
+        cword = "little" if code_little else "big"
+        return Arch("arm", f"arm {cword}", _cs.ARM, _cs.MODE_ARM | cend, _cs.MODE_THUMB | cend, False, True)
+    if machine == EM_AARCH64:
+        # AArch64 instructions are little-endian in either data endianness
+        return Arch("aarch64", "64 little", _cs.ARM64, _cs.MODE_LITTLE, None, False, False)
+    if machine == EM_MIPS:
+        bits = _cs.MODE_MIPS64 if cls == 64 else _cs.MODE_MIPS32
+        return Arch("mips", f"{cls} {word}", _cs.MIPS, bits | end, None, True, False)
+    if machine in (EM_PPC, EM_PPC64):
+        bits = _cs.MODE_64 if machine == EM_PPC64 else _cs.MODE_32
+        return Arch("ppc", f"{64 if machine == EM_PPC64 else 32} {word}", _cs.PPC, bits | end, None, False, False)
+    if machine == EM_SPARC:
+        return Arch("sparc", "32 big", _cs.SPARC, _cs.MODE_BIG, None, True, False)
+    if machine == EM_SPARCV9:
+        return Arch("sparc", "v9 big", _cs.SPARC, _cs.MODE_V9 | _cs.MODE_BIG, None, True, False)
+    return f"machine 0x{machine:x} has no decoder"

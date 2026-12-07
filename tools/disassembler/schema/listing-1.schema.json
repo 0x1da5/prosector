@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "disassembler/listing@1",
+  "title": "disassembler listing model, version 1",
+  "description": "What a deterministic walk from an ELF's roots decodes, facts only. The instructions themselves are not in this document: they are the listing file (one tab-separated line per instruction, sorted by file offset: offset_hex, vaddr_hex, size, bytes_hex, mnemonic, op_str, target_hex or '-'), with an index (disassembler/listing-index@1: {schema, every, lines, bytes, points: [[byte position, file offset] for every `every`-th line]}). Addresses are lowercase hex strings; offsets and sizes are integers.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "tool", "capstone", "format", "arch", "mode", "reason", "roots", "blocks", "gaps", "indirect", "conflicts", "limits", "errors", "instructions", "executable_bytes", "walked_bytes"],
+  "properties": {
+    "schema": {"const": "disassembler/listing@1"},
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {"name": {"type": "string"}, "version": {"type": "string"}}
+    },
+    "capstone": {"type": "string", "description": "the Capstone release that decoded"},
+    "format": {"type": ["string", "null"], "enum": ["elf", null], "description": "null: not a format this tool reads"},
+    "arch": {"type": ["string", "null"], "enum": ["x86", "arm", "aarch64", "mips", "ppc", "sparc", null], "description": "null: no decoder (see reason)"},
+    "mode": {"type": ["string", "null"], "description": "'<variant> <code endianness>', e.g. '64 little', 'arm little' (Thumb blocks and roots say so themselves)"},
+    "reason": {"type": ["string", "null"], "description": "why nothing was walked: not an ELF file, a machine with no decoder, no executable mapped bytes; null otherwise"},
+    "roots": {"type": "array", "items": {"$ref": "#/$defs/root"}, "description": "walk roots: where the walk started, by vaddr; only those inside the executable mapped bytes"},
+    "blocks": {"type": "array", "items": {"$ref": "#/$defs/block"}, "description": "runs of consecutively decoded instructions, a new one at every path start, by file offset (capped: limits)"},
+    "gaps": {"type": "array", "items": {"$ref": "#/$defs/range"}, "description": "executable file ranges the walk never reached, by file offset"},
+    "indirect": {"type": "array", "items": {"type": "integer"}, "description": "file offsets of decoded branches and calls whose target is not in the instruction (not followed)"},
+    "conflicts": {"type": "array", "items": {"type": "integer"}, "description": "file offsets where a path would decode an instruction overlapping one already decoded at another start (not listed; the path stopped there)"},
+    "limits": {"type": "array", "items": {"$ref": "#/$defs/limit"}},
+    "errors": {"type": "array", "items": {"type": "string"}, "description": "what the reader noticed in the headers, as plain facts; capped"},
+    "instructions": {"type": "integer", "description": "lines in the listing"},
+    "executable_bytes": {"type": "integer", "description": "file bytes in executable PT_LOAD mappings"},
+    "walked_bytes": {"type": "integer", "description": "of them, bytes in decoded instructions"}
+  },
+  "$defs": {
+    "root": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vaddr", "offset", "kind"],
+      "properties": {
+        "vaddr": {"type": "string"},
+        "offset": {"type": "integer"},
+        "kind": {"type": "string", "enum": ["entry", "symbol", "init", "fini", "preinit", "section"]},
+        "name": {"type": "string", "description": "symbol name (at most 256 bytes), '.init_array[i]', or the section name"},
+        "mode": {"type": "string", "enum": ["thumb"], "description": "ARM: the address had bit 0 set"}
+      }
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offset", "vaddr", "size", "count", "from"],
+      "properties": {
+        "offset": {"type": "integer"},
+        "vaddr": {"type": "string"},
+        "size": {"type": "integer"},
+        "count": {"type": "integer", "description": "instructions"},
+        "from": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "description": "how the walk first reached the block's first instruction: a root kind, or call / jump / branch from the instruction at `offset`",
+          "properties": {
+            "kind": {"type": "string", "enum": ["entry", "symbol", "init", "fini", "preinit", "section", "call", "jump", "branch", "fallthrough"]},
+            "offset": {"type": "integer"}
+          }
+        },
+        "mode": {"type": "string", "enum": ["thumb"]}
+      }
+    },
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offset", "size"],
+      "properties": {"offset": {"type": "integer"}, "size": {"type": "integer"}}
+    },
+    "limit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["what", "shown", "total"],
+      "description": "a cap that was hit: instructions, roots, symbols, array_slots, blocks, gaps, indirect, conflicts, listing_bytes, time_s; total null when the walk stopped before counting",
+      "properties": {
+        "what": {"type": "string"},
+        "shown": {"type": "number"},
+        "total": {"type": ["integer", "null"]}
+      }
+    }
+  }
+}

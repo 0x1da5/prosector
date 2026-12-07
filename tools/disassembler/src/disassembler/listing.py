@@ -1,0 +1,214 @@
+"""Builds the `disassembler/listing@1` model, the listing text and its index from a walk."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, cast
+
+from format_inspector import layout
+
+from . import _cs, roots, walk
+from ._meta import INDEX_SCHEMA, SCHEMA, __version__
+from .arch import select
+from .space import Space
+
+INDEX_EVERY = 1024  # lines between index points
+MAX_ERRORS = 200
+
+
+@dataclass(frozen=True)
+class Listing:
+    model: dict[str, Any]  # the listing@1 model (everything but the instructions)
+    tsv: bytes  # one line per instruction, by file offset
+    index: dict[str, Any]  # every INDEX_EVERY-th line's byte position and file offset
+
+
+def _hex(n: int) -> str:
+    return f"0x{n:x}"
+
+
+def _int(v: Any) -> int:
+    if isinstance(v, int):
+        return v
+    if isinstance(v, str):
+        try:
+            return int(v, 16)
+        except ValueError:
+            return 0
+    return 0
+
+
+def _flags(model: dict[str, Any]) -> int:
+    regions = model.get("regions")
+    for r in cast("list[Any]", regions) if isinstance(regions, list) else []:
+        if isinstance(r, dict):
+            d = cast("dict[str, Any]", r)
+            attrs = d.get("attrs")
+            if d.get("id") == "hdr" and isinstance(attrs, dict):
+                return _int(cast("dict[str, Any]", attrs).get("flags"))
+    return 0
+
+
+def _empty_index() -> dict[str, Any]:
+    return {"schema": INDEX_SCHEMA, "every": INDEX_EVERY, "lines": 0, "bytes": 0, "points": []}
+
+
+def _base(fmt: str | None) -> dict[str, Any]:
+    return {
+        "schema": SCHEMA,
+        "tool": {"name": "disassembler", "version": __version__},
+        "capstone": _cs.version(),
+        "format": fmt,
+        "arch": None,
+        "mode": None,
+        "reason": None,
+        "roots": [],
+        "blocks": [],
+        "gaps": [],
+        "indirect": [],
+        "conflicts": [],
+        "limits": [],
+        "errors": [],
+        "instructions": 0,
+        "executable_bytes": 0,
+        "walked_bytes": 0,
+    }
+
+
+def disassemble(data: bytes, model: dict[str, Any] | None = None, caps: walk.Caps | None = None) -> Listing:
+    """The listing of `data`. `model` is its format-inspector layout model (computed when not given). Never
+    raises on hostile input: problems go to `errors` / `limits`, and a file it cannot walk says why in `reason`."""
+    caps = caps or walk.Caps()
+    lm = layout(data) if model is None else model
+    if lm.get("format") != "elf":
+        out = _base(None)
+        out["reason"] = "not an ELF file"
+        return Listing(out, b"", _empty_index())
+    out = _base("elf")
+    arch = select(_int(lm.get("machine")), 64 if lm.get("class") == "ELF64" else 32, lm.get("endian") == "little",
+                  _flags(lm))  # fmt: skip
+    if isinstance(arch, str):
+        out["reason"] = arch
+        return Listing(out, b"", _empty_index())
+    out["arch"], out["mode"] = arch.name, arch.mode
+    space = Space(lm)
+    ranges = space.file_ranges()
+    exec_bytes = sum(e - s for s, e in ranges)
+    out["executable_bytes"] = exec_bytes
+    if exec_bytes == 0:
+        out["reason"] = "no executable mapped bytes"
+        return Listing(out, b"", _empty_index())
+
+    found = roots.find(data, lm, arm=arch.thumb_mode is not None, max_symbols=caps.symbols, max_roots=caps.roots)
+    errors = list(found.errors)
+    limits: list[dict[str, Any]] = []
+    if found.symbols_read < found.symbols_total:
+        limits.append({"what": "symbols", "shown": found.symbols_read, "total": found.symbols_total})
+    if found.slots_read < found.slots_total:
+        limits.append({"what": "array_slots", "shown": found.slots_read, "total": found.slots_total})
+    if found.roots_total is None:
+        limits.append({"what": "roots", "shown": len(found.roots), "total": None})
+    model_roots: list[dict[str, Any]] = []
+    walk_roots: list[roots.Root] = []
+    outside = 0
+    for r in found.roots:
+        span = space.find(r.vaddr)
+        if span is None:
+            outside += 1
+            continue
+        walk_roots.append(r)
+        d: dict[str, Any] = {"vaddr": _hex(r.vaddr), "offset": span.fstart + (r.vaddr - span.vstart), "kind": r.kind}
+        if r.name is not None:
+            d["name"] = r.name
+        if r.thumb:
+            d["mode"] = "thumb"
+        model_roots.append(d)
+    if outside:
+        errors.append(f"{outside} roots point outside the executable mapped bytes (not walked)")
+
+    res = walk.run(data, arch, space, walk_roots, caps)
+    if res.stopped is not None:
+        limits.append({"what": res.stopped[0], "shown": res.stopped[1], "total": None})
+
+    # the listing, its index, the blocks (runs of consecutive decoded instructions; a path start begins a new one, so
+    # each block keeps how the walk first reached it) and the gaps. Blocks are kept as tuples until the cap is applied:
+    # a hostile file can make every instruction its own block.
+    order = sorted(res.lines)
+    text_parts: list[str] = []
+    points: list[list[int]] = []
+    pos = 0
+    # (offset, vaddr, size, count, thumb)
+    spans: list[list[Any]] = []
+    prev_end = -1
+    prev_vend = -1
+    prev_thumb = False
+    for n, o in enumerate(order):
+        ln = res.lines[o]
+        if n % INDEX_EVERY == 0:
+            points.append([pos, o])
+        text_parts.append(ln.text)
+        pos += len(ln.text) if ln.text.isascii() else len(ln.text.encode())
+        if spans and o == prev_end and ln.vaddr == prev_vend and ln.thumb == prev_thumb and o not in res.starts:
+            spans[-1][2] += ln.size
+            spans[-1][3] += 1
+        else:
+            spans.append([o, ln.vaddr, ln.size, 1, ln.thumb])
+        prev_end, prev_vend, prev_thumb = o + ln.size, ln.vaddr + ln.size, ln.thumb
+
+    gaps: list[dict[str, int]] = []
+    gap_total = 0
+    bi = 0
+    for s, e in ranges:
+        p = s
+        while bi < len(spans) and spans[bi][0] < e:
+            b0 = spans[bi][0]
+            if b0 > p:
+                gap_total += 1
+                if len(gaps) < caps.gaps:
+                    gaps.append({"offset": p, "size": b0 - p})
+            p = max(p, b0 + spans[bi][2])
+            bi += 1
+        if p < e:
+            gap_total += 1
+            if len(gaps) < caps.gaps:
+                gaps.append({"offset": p, "size": e - p})
+    if gap_total > len(gaps):
+        limits.append({"what": "gaps", "shown": len(gaps), "total": gap_total})
+
+    blocks: list[dict[str, Any]] = []
+    for o, va, size, count, thumb in spans[: caps.blocks]:
+        kind, src = res.starts.get(o, ("fallthrough", None))
+        frm: dict[str, Any] = {"kind": kind}
+        if src is not None:
+            frm["offset"] = src
+        b: dict[str, Any] = {"offset": o, "vaddr": _hex(va), "size": size, "count": count, "from": frm}
+        if thumb:
+            b["mode"] = "thumb"
+        blocks.append(b)
+    if len(spans) > len(blocks):
+        limits.append({"what": "blocks", "shown": len(blocks), "total": len(spans)})
+    indirect = sorted(res.indirect)
+    conflicts = sorted(res.conflicts)
+    for what, items, cap in (("indirect", indirect, caps.indirect), ("conflicts", conflicts, caps.conflicts)):
+        if len(items) > cap:
+            limits.append({"what": what, "shown": cap, "total": len(items)})
+    walked = sum(sp[2] for sp in spans)
+    tsv = "".join(text_parts).encode()
+    del text_parts
+    if len(errors) > MAX_ERRORS:
+        errors = [*errors[:MAX_ERRORS], f"{len(errors) - MAX_ERRORS} more errors not listed"]
+    out.update(
+        {
+            "roots": model_roots,
+            "blocks": blocks,
+            "gaps": gaps,
+            "indirect": indirect[: caps.indirect],
+            "conflicts": conflicts[: caps.conflicts],
+            "limits": limits,
+            "errors": errors,
+            "instructions": len(order),
+            "walked_bytes": walked,
+        }
+    )
+    index = {"schema": INDEX_SCHEMA, "every": INDEX_EVERY, "lines": len(order), "bytes": len(tsv), "points": points}
+    return Listing(out, tsv, index)

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "format-inspector/layout@1",
+  "title": "format-inspector layout model, version 1",
+  "description": "Facts only. file.offset and file.size are integers; every address, memory size and header-derived value in mem and attrs is a lowercase hex string.",
+  "type": "object",
+  "required": ["schema", "format", "file_size", "errors", "regions", "mappings"],
+  "properties": {
+    "schema": { "const": "format-inspector/layout@1" },
+    "parser": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": { "name": { "type": "string" }, "version": { "type": "string" } }
+    },
+    "format": { "enum": ["elf", null] },
+    "class": { "enum": ["ELF32", "ELF64"] },
+    "endian": { "enum": ["little", "big"] },
+    "type": { "type": "string" },
+    "machine": { "$ref": "#/$defs/hex" },
+    "machine_name": { "type": "string" },
+    "file_size": { "type": "integer", "minimum": 0 },
+    "entry": { "$ref": "#/$defs/hex" },
+    "entry_region": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+    "page_size": { "type": "integer", "minimum": 1 },
+    "regions": { "type": "array", "items": { "$ref": "#/$defs/region" } },
+    "mappings": { "type": "array", "items": { "$ref": "#/$defs/mapping" } },
+    "limits": { "type": "array", "items": { "$ref": "#/$defs/limit" } },
+    "errors": { "type": "array", "items": { "type": "string" } }
+  },
+  "if": { "properties": { "format": { "const": "elf" } } },
+  "then": {
+    "required": [
+      "parser", "class", "endian", "type", "machine", "entry", "entry_region", "page_size", "limits"
+    ]
+  },
+  "$defs": {
+    "hex": { "type": "string", "pattern": "^0x[0-9a-f]+$" },
+    "filerange": {
+      "type": "object",
+      "required": ["offset", "size"],
+      "properties": {
+        "offset": { "type": "integer", "minimum": 0 },
+        "size": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "memrange": {
+      "type": "object",
+      "required": ["addr", "size"],
+      "properties": { "addr": { "$ref": "#/$defs/hex" }, "size": { "$ref": "#/$defs/hex" } }
+    },
+    "region": {
+      "type": "object",
+      "required": ["id", "kind", "name", "file", "mem", "perms", "attrs"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": {
+          "enum": ["ehdr", "phdr_table", "shdr_table", "segment", "section", "gap", "overlay", "page_slack", "zero_fill"]
+        },
+        "name": { "type": "string" },
+        "file": { "anyOf": [{ "$ref": "#/$defs/filerange" }, { "type": "null" }] },
+        "mem": { "anyOf": [{ "$ref": "#/$defs/memrange" }, { "type": "null" }] },
+        "perms": { "anyOf": [{ "type": "string", "pattern": "^[R-][W-][X-]$" }, { "type": "null" }] },
+        "attrs": { "type": "object" }
+      }
+    },
+    "mapping": {
+      "type": "object",
+      "required": ["segment", "file", "mem", "zero_fill"],
+      "properties": {
+        "segment": { "type": "string" },
+        "file": { "$ref": "#/$defs/filerange" },
+        "mem": { "$ref": "#/$defs/memrange" },
+        "zero_fill": { "$ref": "#/$defs/hex" }
+      }
+    },
+    "limit": {
+      "type": "object",
+      "required": ["what", "shown", "total"],
+      "properties": {
+        "what": { "type": "string" },
+        "shown": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

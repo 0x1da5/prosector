@@ -1,0 +1,104 @@
+"""`prosector report`: one self-contained page; every string from the file stays text."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import html
+import json
+import re
+from pathlib import Path
+
+import pytest
+from elfbuild import BASE, CODE_OFF, Spec, Sym, build
+
+import prosector.report as rep
+from prosector.__main__ import main
+
+CODE = b"\xe8\x02\x00\x00\x00\xc3\xcc\x90\xc3"
+EVIL = '</script><img src=x onerror="alert(1)">&amp;<!-- '
+JS, CSS = "window.ok=1", ".x{color:red}"
+
+
+@pytest.fixture
+def stub_bundle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A tiny stand-in for the built viewer (the browser tests use the real one)."""
+    monkeypatch.setattr(rep, "_bundle", lambda: (JS, CSS))
+
+
+def page(**kw: object) -> str:
+    data = build(
+        Spec(code=CODE, symbols=[Sym("main", BASE + CODE_OFF), Sym(EVIL, BASE + CODE_OFF + 7)], text_name=EVIL)
+    )
+    return rep.report(data, kw.pop("name", "a.elf"), **kw)  # type: ignore[arg-type]
+
+
+def _sha(text: str) -> str:
+    return base64.b64encode(hashlib.sha256(text.encode()).digest()).decode()
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_the_page_loads_nothing_and_runs_only_its_own_script() -> None:
+    p = page()
+    csp = html.unescape(re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', p).group(1))  # type: ignore[union-attr]
+    assert csp.startswith("default-src 'none'; ")
+    assert f"script-src 'sha256-{_sha(JS)}';" in csp and f"style-src 'sha256-{_sha(CSS)}';" in csp
+    assert f"<script>{JS}</script>" in p and f"<style>{CSS}</style>" in p
+    assert not re.search(r"<[a-z][^>]*\b(src|href)=", p)  # no tag loads a file of any kind
+    assert p.count("<script") == 2  # the model's JSON (not run) and the viewer
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_every_string_from_the_file_is_text() -> None:
+    p = page(name=EVIL)
+    body = p.split("<body>")[1]
+    assert "<img" not in body and "<!--" not in body and " " not in body
+    assert body.count("</script>") == 2  # only the page's own two elements end
+    # the model round-trips from its script element unchanged
+    data = re.search(r'<script type="application/json" id="prosector-layout-data">(.*?)</script>', p, re.S).group(1)  # type: ignore[union-attr]
+    model = json.loads(data)
+    assert any(r["name"] == EVIL for r in model["regions"])
+    # the listing's label is escaped after `shown`; the heading names the file the same way
+    assert html.escape('<</script><img src=x onerror="alert(1)">&amp;<!--\\u2028> (symbol)') in body
+    assert f"<h1>{html.escape(EVIL.replace(chr(0x2028), '\\u2028'))}</h1>" in body
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_the_listing_cap_is_said() -> None:
+    assert "All 4 decoded instructions, by file offset." in page()
+    capped = page(lines=2)
+    assert "The first 2 of 4 decoded instructions, by file offset (the cap of this page)" in capped
+    assert capped.count("<tr><td>") == 2
+    assert "No instructions were decoded." in rep.report(b"not an elf", "n")
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_same_bytes_same_page() -> None:
+    assert page() == page()
+
+
+def test_cli_writes_the_page_and_says_when_the_viewer_is_not_built(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    f = tmp_path / "a.elf"
+    f.write_bytes(build(Spec(code=CODE)))
+    out = tmp_path / "a.html"
+    monkeypatch.setattr(rep, "_bundle", lambda: (JS, CSS))
+    assert main(["report", str(f), "-o", str(out)]) == 0
+    assert out.read_text().startswith("<!DOCTYPE html>") and "<h1>a.elf</h1>" in out.read_text()
+
+    def missing() -> tuple[str, str]:
+        raise rep.BundleMissing("the report's viewer script is not built")
+
+    monkeypatch.setattr(rep, "_bundle", missing)
+    assert main(["report", str(f), "-o", str(tmp_path / "b.html")]) == 2
+    assert "not built" in capsys.readouterr().err and not (tmp_path / "b.html").exists()
+
+
+def test_the_built_viewer_inlines_safely() -> None:
+    folder = Path(rep.__file__).parent / "_bundle"
+    if not (folder / "report.js").exists():
+        pytest.skip("the viewer is not built here (npm run build at the repository root)")
+    js, css = rep._bundle()  # pyright: ignore[reportPrivateUsage]
+    assert "</script" not in js.lower() and "</style" not in css.lower()
+    assert "prosectorReport" in js
