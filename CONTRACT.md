@@ -1,0 +1,57 @@
+# The prosector's contract
+
+What a program that reads the prosector's output may rely on, and how that changes. The tools emit facts only (what
+the bytes say, never a judgement), so the contract is the shape of those facts.
+
+## What the contract is
+| Id | Schema file | Emitted by |
+|---|---|---|
+| `format-inspector/layout@1` | `tools/format-inspector/schema/layout-1.schema.json` | `prosector inspect --json`, `python -m format_inspector layout`, `format_inspector.layout()` |
+| `disassembler/listing@1` | `tools/disassembler/schema/listing-1.schema.json` | `prosector disasm --json`, `python -m disassembler listing`, `disassembler.disassemble().model` |
+| `disassembler/listing-index@1` | described in `tools/disassembler/README.md` (The listing) | `--idx`, `disassemble().index` |
+
+- Every model names itself in its `schema` field. A reader names the one `@n` it understands and refuses any other.
+- The instruction listing (`--tsv`, `disassemble().tsv`: one tab-separated line per instruction, its columns in the
+  disassembler README) belongs to `disassembler/listing@1`.
+- The JSON is the tool's own: `prosector … --json` hands over to the tool's CLI, so both print the same bytes.
+- The same bytes, caps and tool version give the same output, byte for byte (only a time budget can cut a walk
+  differently, and then `limits` says so).
+- The viewer (`viewer/`) reads `format-inspector/layout@1` through its TypeScript mirror `viewer/model.ts`;
+  `tests/test_layout_plug.py` fails when the mirror and the schema differ in the schema id, the region kinds, or any
+  object's field names and required-ness. Its props, its exports (`LayoutMap`, `LayoutKey`, `./model`, `./scale`,
+  `./invisible`, `./inspector.css`) and its theming variables (`--lm-*`, `tools/format-inspector/README.md` →
+  Theming contract) are part of the contract too.
+- The readable text of `prosector inspect` and `disasm`, and the page of `prosector report`, are for people. They are
+  not part of the contract and may change in any release.
+
+## What is a breaking change
+A change a reader of `@n` may trip on is a new version, `@n+1`, with a new schema file beside the old one:
+- a field removed, renamed or given another type;
+- a field whose meaning changes (another unit, another base, another rule for what it counts);
+- a field that may now be missing or null where it never was;
+- a new value in a closed list a reader switches on (region `kind`, walk root `kind`, block `from.kind`);
+- a change to the listing's columns or to the index's points.
+
+Not breaking (no new version): a new optional field, a new entry in `errors[]` or `limits[]` (their text is free), a
+fix that makes a fact true where it was wrong (said in the changelog), more architectures decoded.
+
+A breaking change to the viewer's props, exports or `--lm-*` variables is a new major version of the release.
+
+## How a new version arrives
+1. The release that brings `@n+1` still emits `@n` by default, with `@n+1` behind an explicit choice, and both schema
+   files ship.
+2. `@n` stays until the projects that pin it have had a release to move in. Only then does a later release make
+   `@n+1` the default, and later still drop `@n`.
+3. Each step is in `CHANGELOG.md`, with the reason.
+
+## Versions and how to pin
+- One version for the whole repository: the three Python packages, the viewer and the tag `v<version>` move together.
+- Before 1.0, a minor release (0.x) may bring a new `@n+1` (as above, `@n` kept); a patch release (0.x.y) never does.
+- Pin a release tag, the Python packages and the viewer from the same tag, and check in your own tests the schema ids
+  you read and, if you rely on exact output, a recorded output of a file you build yourself.
+
+## The checks
+- `uv run pytest` (the command, the report, both tools, the plug and import-boundary checks), `uv run pyright`,
+  `uv run ruff check`.
+- `npm test` (builds the report's script; the viewer's unit tests; its browser tests on the harness page, theming and
+  the dark and light defaults included).

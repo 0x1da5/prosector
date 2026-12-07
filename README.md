@@ -1,0 +1,125 @@
+# prosector
+
+prosector looks at an ELF file's bytes without running them and tells you what is there: how the file sits on disk
+and how a loader would map it, and the instructions a deterministic walk reaches from its entry point, symbols and
+init arrays. It prints readable text, versioned JSON, or one self-contained HTML page with a disk-to-memory map and
+the listing.
+
+It reports facts only. It never runs, loads or emulates its input, and every header it reads is bounds-checked, so it
+is meant for files you do not trust. A broken or crafted header becomes an entry in the model's `errors[]` or
+`limits[]`, never a crash.
+
+| Part | Path | What |
+|---|---|---|
+| format-inspector | `tools/format-inspector/` | the layout: regions, loader mappings, entry, page slack, gaps, overlay; schema `format-inspector/layout@1`. Standard library only |
+| disassembler | `tools/disassembler/` | the code a deterministic walk reaches ([Capstone](https://www.capstone-engine.org/) 5.0.9), and the executable bytes it never reached; schema `disassembler/listing@1` |
+| the command | `src/prosector/` | `prosector inspect`, `disasm`, `report` over both tools |
+| viewer | `viewer/` | the layout map, a React component for `format-inspector/layout@1` |
+| report page | `report/` | the script `prosector report` inlines: the viewer mounted on the page's model |
+
+## Install
+Not on PyPI yet. From a checkout (Python 3.12+, [uv](https://docs.astral.sh/uv/); Node 20+ for the report page):
+
+```
+git clone https://github.com/0x1da5/prosector && cd prosector
+git checkout v0.1.0
+uv sync --locked                 # the tools, the command and the dev tools, from uv.lock
+npm ci && npm run build          # only for `prosector report`: builds the page's script into the package
+uv run prosector --help
+```
+
+To install the command elsewhere, build the wheels (after `npm run build`, so the page's script is inside) and install
+all three together:
+
+```
+uv build --all-packages --out-dir dist
+uv venv ~/.local/prosector && VIRTUAL_ENV=~/.local/prosector uv pip install dist/*.whl
+~/.local/prosector/bin/prosector --help
+```
+
+`scripts/check-wheel.sh` does exactly this in a scratch directory and runs the three commands on a generated ELF.
+
+## Use
+
+```
+prosector inspect a.out                    # the layout as text: regions, loader mappings, the parser's notes
+prosector inspect --json a.out             # format-inspector/layout@1
+prosector disasm a.out                     # what the walk covered, then the listing with walk roots and gaps
+prosector disasm --json a.out --tsv a.tsv --idx a.idx   # disassembler/listing@1, plus the listing and its index
+prosector report a.out -o a.html           # one HTML page: the layout map and the listing (--lines N, default 10,000)
+```
+
+- `--json` hands over to the tool's own CLI, so the JSON is byte for byte what `python -m format_inspector layout` or
+  `python -m disassembler listing` prints. The same bytes and tool version always give the same output.
+- The text output is for people and may change between releases; the JSON is the contract (`CONTRACT.md`).
+- Every string read from the file (a section name, a symbol, the file name) is shown as text: control, bidi and other
+  invisible characters are written as `\x..` / `\u....` escapes, so a name cannot drive your terminal or reorder
+  what you read.
+- An unreadable path exits 2. A file that is not ELF is said so and exits 0.
+
+### The report page
+One file with everything inline. It loads nothing: its Content-Security-Policy allows no request and runs only its own
+script, by hash. Names from the file are escaped in the HTML, carried as JSON text to the map and written by React as
+text nodes. The listing on the page stops at `--lines` instructions and says so; `prosector disasm` prints all of it.
+The same input gives the same page (no timestamp).
+
+## The models
+Each model names itself in its `schema` field; the files are JSON Schema.
+
+| Id | Schema | What |
+|---|---|---|
+| `format-inspector/layout@1` | `tools/format-inspector/schema/layout-1.schema.json` | regions (`ehdr`, `phdr_table`, `shdr_table`, `segment`, `section`, `gap`, `overlay`, `page_slack`, `zero_fill`), loader mappings, entry, limits, errors |
+| `disassembler/listing@1` | `tools/disassembler/schema/listing-1.schema.json` | architecture, walk roots, blocks, gaps not walked, indirect branches, conflicts, limits, errors; the listing (tab-separated) and its index ride beside it |
+
+Field by field: `tools/format-inspector/README.md` and `tools/disassembler/README.md`. What may change and how:
+`CONTRACT.md`.
+
+Architectures decoded: x86, x86-64, ARM (and Thumb), AArch64, MIPS32/64, PowerPC 32/64, SPARC. ELF only for now.
+
+## As a library
+
+```python
+from format_inspector import layout
+from disassembler import Caps, disassemble
+
+data = open("a.out", "rb").read()
+model = layout(data)  # format-inspector/layout@1, a dict
+walk = disassemble(data, model, Caps(time_s=60))  # .model (listing@1), .tsv, .index
+```
+
+## The viewer
+`viewer/` is the layout map as a React 19 component (`LayoutMap`, `LayoutKey`), with `model.ts` the TypeScript
+mirror of `format-inspector/layout@1` (`tests/test_layout_plug.py` fails when the two disagree). It imports only
+`react` and its own folder, renders text as text, and never executes anything. It ships as TypeScript and CSS
+sources, so the host needs a bundler that handles `.tsx` and CSS imports (`vite.config.mjs` shows one way).
+
+It is not on npm. A project that hosts it installs this repository at a release tag (the package `prosector`, whose
+files are the viewer's sources) and imports `prosector/viewer`:
+
+```
+npm install --save-exact "github:0x1da5/prosector#v0.1.0"
+```
+
+Theming: the map reads only `--lm-*` CSS variables, each defaulting to a host token of the same name and then to its
+own light or dark palette (`tools/format-inspector/README.md`, "Theming contract").
+
+## Develop
+- Python: `uv run pytest`, `uv run pyright` (strict on the sources; the tests too), `uv run ruff check`,
+  `uv run ruff format --check`. Each tool also checks alone from its own folder.
+- Browser part: `npm run lint`, `npm run typecheck`, `npm test` (builds the page's script, then the viewer's unit tests
+  and its browser tests on a harness page: the built script on an empty page, mounted on fixture models).
+- Test ELFs are built with `struct` around hand-assembled bytes. No binary is committed.
+- CI (`.github/workflows/ci.yml`) runs all of it, builds the wheels and checks the page's script is inside.
+
+## Roadmap
+- **0.2:** lenses, small pure rules over the tools' facts (with the interface they plug into), once the facts they read
+  ship here too.
+- Neutral tools for strings, entropy and hashes.
+- PE support, with its own design.
+- A hex view in the report.
+
+## Security
+See `SECURITY.md`. Please report problems privately.
+
+## Licence
+Apache-2.0 (`LICENSE`). Capstone is BSD-licensed.
