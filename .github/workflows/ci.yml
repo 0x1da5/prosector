@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.7"
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "20"
+
+jobs:
+  python:
+    # each package alone, with only its own dependencies installed (format-inspector has none; the disassembler adds
+    # Capstone), then the whole workspace from the root (the command, the report, the plug and boundary checks)
+    name: python (${{ matrix.package }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: format-inspector, dir: tools/format-inspector, sync: --package format-inspector }
+          - { package: disassembler, dir: tools/disassembler, sync: --package disassembler }
+          - { package: prosector, dir: ., sync: --all-packages }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --locked ${{ matrix.sync }}
+      - working-directory: ${{ matrix.dir }}
+        run: |
+          uv run --no-sync pytest -q
+          uv run --no-sync pyright
+          uv run --no-sync ruff check .
+          uv run --no-sync ruff format --check .
+
+  viewer:
+    # the viewer and the report page: lint, types, the build, the unit tests and the browser tests on the harness page
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test # builds the bundle first
+
+  wheel:
+    # the bundle is built before `uv build`; the wheel must carry it, and the installed command must run
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: npm ci
+      - run: npm run build
+      - run: uv sync --locked
+      - run: uv run --no-sync pytest -q tests/test_report.py # the page test that needs the bundle
+      - run: scripts/check-wheel.sh "$RUNNER_TEMP/wheel-check"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
