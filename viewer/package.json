@@ -1,0 +1,33 @@
+{
+  "name": "format-inspector-viewer",
+  "version": "0.1.0",
+  "description": "React viewer for the format-inspector layout model (format-inspector/layout@1): file and memory columns side by side. Pure view: takes a model, renders it, never executes anything.",
+  "private": true,
+  "type": "module",
+  "main": "./LayoutMap.tsx",
+  "types": "./LayoutMap.tsx",
+  "exports": {
+    ".": "./LayoutMap.tsx",
+    "./model": "./model.ts",
+    "./scale": "./scale.ts",
+    "./invisible": "./invisible.ts",
+    "./inspector.css": "./inspector.css"
+  },
+  "sideEffects": [
+    "./inspector.css"
+  ],
+  "files": [
+    "*.ts",
+    "*.tsx",
+    "*.css"
+  ],
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.0"
+  },
+  "scripts": {
+    "test": "playwright test -c tests/playwright.config.ts"
+  }
+}

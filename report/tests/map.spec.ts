@@ -1,0 +1,105 @@
+import { expect, test } from '@playwright/test'
+import { exampleModel } from '../../viewer/example'
+import { hostileModel } from '../../viewer/hostileModel'
+import { band, mount, openMap, openPage } from './harness'
+
+// The layout map viewer alone, on the harness page with fixture models.
+
+test('file and memory columns with one connector per LOAD', async ({ page }) => {
+  await openMap(page, exampleModel)
+  const map = page.getByTestId('layout-map')
+  await expect(map.locator('svg text', { hasText: /^File on disk/ })).toBeVisible()
+  await expect(map.locator('svg text', { hasText: /^Memory \(from headers\)/ })).toBeVisible()
+  await expect(map.locator('[data-link]')).toHaveCount(2)
+  await expect(map.locator('[data-link="phdr:0"]')).toHaveCount(1)
+  await expect(band(page, 'shdr:1', 'file')).toHaveCount(1)
+  await expect(band(page, 'shdr:1', 'mem')).toHaveCount(1)
+  // .shstrtab is not loaded: file column only; .bss has no file bytes: memory only
+  await expect(band(page, 'shdr:4', 'file')).toHaveCount(1)
+  await expect(band(page, 'shdr:4', 'mem')).toHaveCount(0)
+  await expect(band(page, 'shdr:3', 'file')).toHaveCount(0)
+})
+
+test('a click or Enter selects a band and the readout names it', async ({ page }) => {
+  await openMap(page, exampleModel)
+  const readout = page.getByTestId('layout-map').locator('.lm-readout')
+  await band(page, 'shdr:1').click()
+  await expect(band(page, 'shdr:1')).toHaveAttribute('aria-pressed', 'true')
+  await expect(readout).toContainText('.text')
+  await band(page, 'shdr:2').focus()
+  await page.keyboard.press('Enter')
+  await expect(band(page, 'shdr:2')).toHaveAttribute('aria-pressed', 'true')
+  await expect(band(page, 'shdr:1')).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('a model without regions says so', async ({ page }) => {
+  await openMap(page, { schema: 'format-inspector/layout@1', format: null, file_size: 10, errors: ['not an ELF file'], regions: [], mappings: [] })
+  await expect(page.getByTestId('layout-map').locator('.lm-empty')).toHaveText('No layout regions in this model.')
+})
+
+test('names from the file are text, never markup', async ({ page }) => {
+  const evil = '<img src=x onerror="document.title=1">'
+  const m = structuredClone(exampleModel)
+  m.regions = m.regions.map((r) => (r.id === 'shdr:1' ? { ...r, name: evil } : r))
+  await openMap(page, m)
+  await band(page, 'shdr:1').click()
+  await expect(page.getByTestId('layout-map').locator('.lm-readout')).toContainText(evil)
+  await expect(page.locator('img')).toHaveCount(0)
+  expect(await page.title()).toBe('')
+})
+
+test('no horizontal overflow at 390, 1366 and 2560, light and dark', async ({ page }) => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    for (const width of [390, 1366, 2560]) {
+      await page.setViewportSize({ width, height: 900 })
+      await openMap(page, exampleModel)
+      await band(page, 'phdr:1').click()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+      const box = (await page.getByTestId('layout-map').locator('svg').first().boundingBox())!
+      expect(box.x + box.width).toBeLessThanOrEqual(width)
+    }
+  }
+})
+
+// A crafted ELF's model (65534 sections and LOADs, capped by the package at ~19.5k regions) once froze the map. The
+// render budget here is loose (a freeze, not a slowdown) so a loaded machine does not flake.
+test('a crafted 19.5k-region model renders, hovers and clicks inside budget, nothing dropped', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const model = hostileModel()
+  await openPage(page)
+  const t0 = Date.now()
+  await mount(page, model)
+  await expect(page.getByTestId('layout-map').locator('svg').first()).toBeVisible()
+  const renderMs = Date.now() - t0
+  const drawn = await page.locator('[data-testid="layout-map"] svg [data-region]').count()
+  const [hoverMs, clickMs] = await page.evaluate(async () => {
+    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const gs = Array.from(document.querySelectorAll('[data-testid="layout-map"] svg [data-region]'))
+    const hover: number[] = []
+    for (const g of gs.slice(0, 10)) {
+      const t = performance.now()
+      g.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      await frame()
+      hover.push(performance.now() - t)
+    }
+    const t = performance.now()
+    gs[Math.min(50, gs.length - 1)].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await frame()
+    return [Math.max(...hover), performance.now() - t]
+  })
+  console.log(JSON.stringify({ renderMs, drawn, hoverMs: Math.round(hoverMs), clickMs: Math.round(clickMs) }))
+  expect(renderMs).toBeLessThanOrEqual(5_000) // a freeze test: 3 s on a quiet host, 3.2 s seen under load
+  expect(drawn).toBeLessThanOrEqual(2000)
+  expect(hoverMs).toBeLessThanOrEqual(100)
+  expect(clickMs).toBeLessThanOrEqual(100)
+  const map = page.getByTestId('layout-map')
+  await expect(map.locator('.lm-limits')).toContainText('map shows 7000 of 65534 sections')
+  const fileRegions = model.regions.filter((r) => r.file).length
+  const listed = await map.locator('svg [data-group][data-column="file"]').evaluateAll((gs) => gs.reduce((n, g) => n + Number(g.getAttribute('data-group')), 0))
+  const own = await map.locator('svg [data-region][data-column="file"]:not([data-group])').evaluateAll((gs) =>
+    gs.reduce((n, g) => n + 1 + Number(g.getAttribute('data-folded') ?? 0), 0),
+  )
+  expect(listed + own).toBe(fileRegions)
+})

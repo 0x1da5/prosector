@@ -1,0 +1,41 @@
+/* The report page around the map (report.py writes its HTML). The map keeps its own default palette (the viewer's
+   --lm-* fallbacks, light or dark by prefers-color-scheme); the page's colours below match it. */
+:root {
+  --r-fg: #1c2330; --r-muted: #5b6578; --r-bg: #ffffff; --r-panel: #f7f8fa; --r-line: #dfe3ea; --r-accent: #2563eb;
+  --r-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --r-fg: #e4e8ef; --r-muted: #97a1b3; --r-bg: #181c24; --r-panel: #12151b; --r-line: #2a303b; --r-accent: #6ea0ff; }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: clamp(12px, 2.5vw, 40px); background: var(--r-bg); color: var(--r-fg);
+  font: clamp(14px, 0.35vw + 12px, 17px)/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.r-head h1 { margin: 0; font: 600 clamp(18px, 1vw + 14px, 28px)/1.25 var(--r-mono); overflow-wrap: anywhere; }
+.r-sub { margin: 4px 0 0; color: var(--r-muted); font-size: .9em; overflow-wrap: anywhere; }
+.r-sec { margin-top: clamp(18px, 2.5vw, 36px); border-top: 1px solid var(--r-line); padding-top: 4px; }
+.r-sec h2 { font-size: 1.15em; margin: 10px 0 8px; }
+.r-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 16px; margin: 0 0 12px; }
+.r-facts dt { color: var(--r-muted); }
+.r-facts dd { margin: 0; font-family: var(--r-mono); font-size: .92em; overflow-wrap: anywhere; }
+.r-map { margin: 8px 0; }
+.r-key { margin: 6px 0 0; }
+.r-key summary { cursor: pointer; color: var(--r-muted); }
+.r-key summary:focus-visible { outline: 2px solid var(--r-accent); outline-offset: 2px; }
+.r-key .lm-key { padding: 8px 0 0; }
+.r-notes { margin: 6px 0 10px; padding: 4px 10px; border-left: 3px solid var(--r-line); font-size: .92em; }
+.r-notes p { margin: 0; color: var(--r-muted); }
+.r-notes ul { margin: 2px 0 0; padding-left: 18px; font-family: var(--r-mono); overflow-wrap: anywhere; }
+.r-cap { color: var(--r-muted); margin: 10px 0 6px; }
+.r-scroll { overflow: auto; max-height: 80vh; border: 1px solid var(--r-line); border-radius: 6px; background: var(--r-panel); }
+.r-listing { border-collapse: collapse; font: .86em/1.5 var(--r-mono); min-width: 100%; }
+.r-listing th:last-child, .r-listing td:last-child { width: 100%; }
+.r-listing th { position: sticky; top: 0; background: var(--r-panel); color: var(--r-muted); font-weight: 600; text-align: left; border-bottom: 1px solid var(--r-line); }
+.r-listing th, .r-listing td { padding: 0 12px; white-space: pre; vertical-align: top; }
+.r-listing td:first-child, .r-listing td:nth-child(2) { color: var(--r-muted); text-align: right; }
+.r-listing .r-bytes { color: var(--r-muted); }
+.r-listing tr.r-label td:last-child, .r-listing tr.r-gap td:last-child { text-align: left; }
+.r-listing tr.r-label td:last-child { color: var(--r-accent); font-weight: 600; padding-top: 6px; }
+.r-listing tr.r-gap td:last-child { color: var(--r-muted); font-style: italic; }

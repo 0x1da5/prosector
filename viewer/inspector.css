@@ -1,0 +1,121 @@
+/* Layout map. Theming contract: this file reads only the --lm-* variables below (documented in the package README,
+   "Theming contract"). Each defaults to the host's token of the same name; when the host has none, to the light
+   fallback below, or the dark one under prefers-color-scheme: dark. A host overrides one with any rule on .lm
+   (:where() keeps the defaults at zero specificity).
+   Roles differ by text, outline or pattern as well as colour; amber is kept for host-marked anomalies. */
+:where(.lm) {
+  --lm-mono: var(--mono, ui-monospace, monospace);
+  --lm-fg: var(--fg, #1c2330);
+  --lm-muted: var(--muted, #5b6578);
+  --lm-panel: var(--panel, #fff);
+  --lm-bg: var(--bg, #f7f8fa);
+  --lm-line: var(--line, #dfe3ea);
+  --lm-chip: var(--chip, #2563eb);
+  --lm-perm-x: var(--perm-x, #2563eb);
+  --lm-perm-r: var(--perm-r, #2563eb);
+  --lm-range-weak: var(--range-weak, #2563eb1f);
+  --lm-range-strong: var(--range-strong, #2563eb55);
+  --lm-infer: var(--infer, #92400e);
+  --lm-infer-line: var(--infer-line, #d97706);
+}
+@media (prefers-color-scheme: dark) {
+  :where(.lm) {
+    --lm-fg: var(--fg, #e4e8ef);
+    --lm-muted: var(--muted, #97a1b3);
+    --lm-panel: var(--panel, #181c24);
+    --lm-bg: var(--bg, #12151b);
+    --lm-line: var(--line, #2a303b);
+    --lm-chip: var(--chip, #6ea0ff);
+    --lm-perm-x: var(--perm-x, #6ea0ff);
+    --lm-perm-r: var(--perm-r, #6ea0ff);
+    --lm-range-weak: var(--range-weak, #6ea0ff26);
+    --lm-range-strong: var(--range-strong, #6ea0ff66);
+    --lm-infer: var(--infer, #fcd34d);
+    --lm-infer-line: var(--infer-line, #fbbf24);
+  }
+}
+.lm { width: 100%; min-width: 0; max-width: 100%; overflow: hidden; }
+.lm-svg { display: block; max-width: 100%; font: 11px var(--lm-mono); user-select: none; }
+.lm-empty { color: var(--lm-muted); margin: 6px 0; }
+
+.lm-head { fill: var(--lm-muted); font: 600 11px system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: .02em; }
+.lm-t { fill: var(--lm-fg); font: 11px var(--lm-mono); pointer-events: none; }
+.lm-t.dim { fill: var(--lm-muted); }
+.lm-tbg { fill: var(--lm-panel); pointer-events: none; }
+
+.lm-band { stroke: var(--lm-line); stroke-width: 1; }
+.lm-header { fill: var(--lm-line); stroke: var(--lm-muted); }
+.lm-code { fill: color-mix(in srgb, var(--lm-perm-x) 33%, transparent); stroke: var(--lm-chip); }
+.lm-data { fill: color-mix(in srgb, var(--lm-perm-r) 30%, transparent); stroke: var(--lm-chip); stroke-opacity: .5; }
+.lm-noload { fill: var(--lm-panel); stroke: var(--lm-muted); stroke-dasharray: 3 2; }
+.lm-gap, .lm-slack, .lm-overlay, .lm-zero { fill: var(--lm-panel); stroke: var(--lm-muted); }
+.lm-pat { pointer-events: none; }
+.lm-load { fill: var(--lm-bg); stroke: var(--lm-chip); stroke-width: 1.5; }
+.lm-bracket { fill: none; stroke: var(--lm-muted); stroke-width: 1.5; }
+.lm-target { fill: transparent; }
+.lm-hatch { stroke: var(--lm-muted); stroke-width: 1.2; }
+.lm-hatch.light { stroke-width: .8; }
+.lm-dot { fill: var(--lm-muted); }
+
+.lm-hit { cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
+.lm-hit:hover .lm-band { stroke: var(--lm-chip); stroke-width: 1.5; }
+.lm-focus { fill: none; stroke: var(--lm-fg); stroke-width: 1.5; stroke-dasharray: 3 2; display: none; pointer-events: none; }
+.lm-hit:focus-visible .lm-focus, .lm-ring { display: inline; }
+.lm-hit:focus-visible .lm-band { stroke-width: 2.5; stroke-dasharray: none; }
+.lm-hit.sel .lm-band { stroke: var(--lm-fg); stroke-width: 2.5; stroke-dasharray: none; }
+.lm-hit.sel .lm-t { font-weight: 700; }
+
+.lm-link { fill: var(--lm-range-weak); stroke: var(--lm-chip); stroke-opacity: .35; stroke-width: 1; pointer-events: none; }
+.lm-link.sel { fill: var(--lm-range-strong); stroke-opacity: .8; }
+
+.lm-entry line { stroke: var(--lm-fg); stroke-width: 1.5; }
+.lm-entry path { fill: var(--lm-fg); }
+.lm-entry { pointer-events: visiblePainted; }
+
+.lm-break { pointer-events: none; }
+
+.lm-break path { fill: none; stroke: var(--lm-fg); stroke-width: 1; }
+.lm-break-gap { fill: var(--lm-panel); }
+
+/* host-marked anomalies (inferences): dashed outline (an inference); the readout's "inferred:" prefix is for screen readers */
+.lm-hl { fill: none; stroke: var(--lm-infer-line); stroke-width: 2; stroke-dasharray: 3 2; pointer-events: none; }
+
+.lm-readout { margin: 6px 0 4px; font: 12px var(--lm-mono); color: var(--lm-fg); min-height: 1.5em; overflow-wrap: anywhere; }
+.lm-readout-hl { color: var(--lm-infer); }
+.lm-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.lm-entry .lm-target { fill: transparent; }
+.lm-break.hole { pointer-events: auto; }
+.lm-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--lm-muted); }
+.lm-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.lm-sw { display: inline-block; width: 16px; height: 10px; border: 1px solid var(--lm-muted); background: var(--lm-panel); font-style: normal; flex: none; }
+.lm-sw.header { background: var(--lm-line); }
+.lm-sw.code { background: color-mix(in srgb, var(--lm-perm-x) 33%, transparent); border-color: var(--lm-chip); }
+.lm-sw.data { background: color-mix(in srgb, var(--lm-perm-r) 30%, transparent); border-color: var(--lm-chip); }
+.lm-sw.noload { border-style: dashed; }
+.lm-sw.load { background: var(--lm-bg); border: 2px solid var(--lm-chip); }
+.lm-sw.gap { background: repeating-linear-gradient(45deg, var(--lm-muted) 0 1px, var(--lm-panel) 1px 4px); }
+.lm-sw.slack { background: repeating-linear-gradient(-45deg, var(--lm-muted) 0 .8px, var(--lm-panel) .8px 3.5px); }
+.lm-sw.overlay { background: repeating-linear-gradient(45deg, var(--lm-muted) 0 1px, transparent 1px 4px), repeating-linear-gradient(-45deg, var(--lm-muted) 0 1px, var(--lm-panel) 1px 4px); }
+.lm-sw.zero { background: radial-gradient(circle, var(--lm-muted) 0 1px, transparent 1.2px) 0 0 / 5px 5px, var(--lm-panel); }
+.lm-sw.entry { border: 0; height: 0; border-top: 2px solid var(--lm-fg); position: relative; }
+.lm-sw.brk { border: 0; background: none; height: 8px; border-top: 1px solid var(--lm-fg); border-bottom: 1px solid var(--lm-fg); transform: skewX(-30deg); }
+.lm-sw.hl { border: 2px dashed var(--lm-infer-line); background: none; height: 12px; }
+.lm-limits { margin: 4px 0 0; font-size: 12px; color: var(--lm-muted); }
+.lm-folds { color: var(--lm-fg); }
+.lm-fold { font: 12px var(--lm-mono); background: none; border: 1px solid var(--lm-line); border-radius: 4px; color: inherit; padding: 0 4px; margin: 1px 2px; cursor: pointer; }
+.lm-fold[aria-pressed="true"] { border-color: var(--lm-fg); font-weight: 700; }
+.lm-fold:focus-visible { outline: 2px solid var(--lm-chip); outline-offset: 1px; }
+/* a group band: adjacent regions too small to draw one by one at this height (it lists them all) */
+.lm-group { fill: var(--lm-bg); stroke: var(--lm-muted); stroke-dasharray: 1 2; }
+.lm-sw.group { background: var(--lm-bg); border-style: dotted; }
+.lm-groups { margin: 4px 0 0; font-size: 12px; color: var(--lm-muted); }
+.lm-more { font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; background: none; border: 0; color: var(--lm-chip); text-decoration: underline; cursor: pointer; padding: 0 4px; }
+/* the parser's own notes: facts read from the headers, styled neutrally (never amber, never "?") */
+.lm-errors { margin: 4px 0 6px; padding: 4px 8px; border-left: 3px solid var(--lm-line); font-size: 12px; color: var(--lm-fg); overflow-wrap: anywhere; }
+.lm-errors-head { color: var(--lm-muted); }
+.lm-errors ul { margin: 2px 0 0; padding-left: 18px; font-family: var(--lm-mono); }
+.lm-errors summary { cursor: pointer; color: var(--lm-muted); }
+/* the key and hint when the host shows them outside the map (LayoutKey) */
+.lm-key { overflow: visible; }
+.lm-key .lm-legend { flex-direction: column; flex-wrap: nowrap; gap: 4px; }
+.lm-key-hint { margin: 0 0 8px; color: var(--lm-fg); font-size: 12.5px; }

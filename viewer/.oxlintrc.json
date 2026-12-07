@@ -1,0 +1,33 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "react",
+    "typescript",
+    "oxc"
+  ],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/only-export-components": [
+      "warn",
+      {
+        "allowConstantExport": true
+      }
+    ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "**",
+              "!react",
+              "!react/jsx-runtime",
+              "!./*"
+            ],
+            "message": "The layout map viewer may import only 'react' and files in its own folder (./). See README.md, 'The viewer'."
+          }
+        ]
+      }
+    ]
+  }
+}

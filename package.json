@@ -1,0 +1,33 @@
+{
+  "name": "prosector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The prosector's browser part: the layout map viewer (viewer/) and the report page's script. Not on npm: a project that hosts the viewer installs this repository's release tag; the files it gets are the viewer's sources.",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/0x1da5/prosector.git" },
+  "files": ["viewer/*.ts", "viewer/*.tsx", "viewer/*.css", "viewer/package.json", "LICENSE"],
+  "exports": {
+    "./viewer": "./viewer/LayoutMap.tsx",
+    "./viewer/*": "./viewer/*"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "scripts": {
+    "build": "vite build -c vite.config.mjs",
+    "lint": "oxlint -c .oxlintrc.json report && cd viewer && oxlint",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run build && playwright test -c viewer/tests/playwright.config.ts && playwright test -c report/tests/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.0",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "oxlint": "1.91.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.6"
+  }
+}

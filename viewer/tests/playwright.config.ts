@@ -1,0 +1,12 @@
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { defineConfig } from '@playwright/test'
+
+// Node-only unit tests of the viewer's pure helpers (scale.ts, model.ts, example.ts). Uses Playwright's runner
+// only as a test runner: no browser, no web server. The component's browser tests are in report/tests (the harness page).
+export default defineConfig({
+  testDir: '.',
+  testMatch: '*.spec.ts',
+  outputDir: join(tmpdir(), 'inspector-unit'),
+  workers: 1,
+})
