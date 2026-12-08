@@ -33,9 +33,10 @@ is not breaking): Thumb listings, section names under `e_shstrndx` 0, new `error
 ### Changed
 - prosector: the listing is read line by line, so `report` no longer holds every line when it shows 10,000; the page's
   policy drops `img-src data:`, and a bundle holding `<!--` is refused like one holding `</script`.
-- viewer: the readout sticks to the bottom of the window while a tall map is in view; it is no longer a live region (a
-  short status line announces picks); `--lm-perm-r` defaults to teal (light `#0d9488`, dark `#2dd4bf`) so data and
-  code bands differ; `highlights` defaults to a shared empty list.
+- viewer: the readout sticks to the bottom of the window while a tall map is in view (when it slides over the pointer,
+  the hover it shows stays); it is no longer a live region (a short status line announces picks); `--lm-perm-r`
+  defaults to teal (light `#0d9488`, dark `#2dd4bf`) so data and code bands differ; `highlights` defaults to a shared
+  empty list.
 - READMEs: the every-instruction-a-block model is about 14 MB; `from.kind` `fallthrough` is reserved; the time budget
   covers only the walk; relocatable files are not walked; how an ARM section root picks its mode; a wheel built without
   `npm run build` lacks the report's script.

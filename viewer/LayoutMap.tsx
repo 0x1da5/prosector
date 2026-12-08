@@ -1,4 +1,4 @@
-import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type SyntheticEvent } from 'react'
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from 'react'
 import './inspector.css'
 import type { Highlight, LayoutModel, Region } from './model'
 import {
@@ -460,6 +460,7 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
   const wrap = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [hover, setHover] = useState<string | null>(null)
+  const readoutEl = useRef<HTMLDivElement>(null)
   // the keyboard-focused band ("<column>-<id>"): one focus ring drawn over it, rather than a hidden ring in every band
   const [ring, setRing] = useState<string | null>(null)
   const [pick, setPick] = useState<string | null>(null) // last region, group band or "entry" picked here
@@ -663,7 +664,10 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
       const id = hitOf(e)
       if (id !== null) setHover(id)
     },
-    onMouseLeave: () => setHover(null),
+    // the sticky readout can slide over the pointer: its hover then stays (else it empties, unsticks and comes back)
+    onMouseLeave: (e: MouseEvent) => {
+      if (!(e.relatedTarget instanceof Node && readoutEl.current?.contains(e.relatedTarget))) setHover(null)
+    },
     onFocus: (e: SyntheticEvent) => {
       const el = hitEl(e)
       setHover(el?.getAttribute('data-hit') ?? null)
@@ -863,7 +867,7 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
       <p className="lm-sr" role="status">
         {announce}
       </p>
-      <div className="lm-readout">
+      <div className="lm-readout" ref={readoutEl} onMouseLeave={() => setHover(null)}>
         {readout.length ? (
           readout.map((l, i) =>
             l.list ? (
