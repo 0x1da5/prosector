@@ -228,7 +228,7 @@ def test_a_system_binary_walks_without_errors_and_deterministically(path: str) -
 @pytest.mark.slow
 def test_hostile_every_instruction_its_own_block_stays_bounded() -> None:
     """`eb 01 cc` x 400,000: each `jmp +1` skips one byte, so every instruction starts a block. The model's lists are
-    capped (recorded in limits) and the model stays a few MiB."""
+    capped (recorded in limits) and the model stays about 14 MB."""
     r = disassemble(build(Spec(code=b"\xeb\x01\xcc" * 400_000)))
     m = r.model
     assert m["instructions"] == 400_000

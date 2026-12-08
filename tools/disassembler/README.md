@@ -30,7 +30,8 @@ r.model, r.tsv, r.index
   has bit 0 set; BE8 code is little-endian), AArch64 (EM_AARCH64), MIPS32/64 (EM_MIPS, endian from the header),
   PowerPC 32/64 (EM_PPC, EM_PPC64), SPARC (EM_SPARC, EM_SPARCV9). Any other machine: `arch: null` and a `reason`.
 - **Executable bytes:** the file-backed part of every PT_LOAD with the X flag. Where two such mappings claim one
-  address the one with the lower program-header index wins.
+  address the one with the lower program-header index wins. A relocatable file (ET_REL: `.o`, `.ko`) has, as a rule,
+  no PT_LOAD, so nothing in it is walked (`reason`: `no executable mapped bytes`); its e_entry is never a root.
 - **Walk roots** (`roots[]`, `kind`): `entry` (e_entry), `symbol` (FUNC symbols with a nonzero value in `.symtab` and `.dynsym`; the
   name, at most 256 bytes), `init` / `fini` / `preinit` (nonzero pointers in `.init_array`, `.fini_array`,
   `.preinit_array`; a slot left zero for a relocation is not a root), `section` (the start of `.init`, `.fini`,
@@ -53,7 +54,8 @@ r.model, r.tsv, r.index
 such as `not an ELF file` or `unsupported ELF class`), `roots[]` (`{vaddr, offset, kind, name?, mode?}`),
 `blocks[]` (runs of consecutively decoded instructions, a new one at every path start: `{offset, vaddr, size, count, from: {kind, offset?}, mode?}`;
 `from` is how the walk first reached the block: a root kind, or `call` / `jump` / `branch` from the instruction at
-`offset`), `gaps[]` (`{offset, size}`), `indirect[]` and `conflicts[]` (file offsets), `limits[]`
+`offset`; the schema also names `fallthrough`, which is reserved and never produced, since a block begins only at a path
+start), `gaps[]` (`{offset, size}`), `indirect[]` and `conflicts[]` (file offsets), `limits[]`
 (`{what, shown, total}`; `total` null when the walk stopped before counting), `errors[]`, `instructions`,
 `executable_bytes`, `walked_bytes`. Addresses are lowercase hex strings; offsets and sizes integers.
 
@@ -68,10 +70,13 @@ a binary search and one bounded read.
 blocks, gaps, indirect offsets and conflicts each (the listing keeps every instruction). When the layout model
 lists only part of the section headers (its `sections` limit), the same entry is in `limits[]` here: the sections past
 it are not read for roots. A file whose every
-instruction is its own block (`eb 01 cc` repeated) stays a model of a few MiB.
+instruction is its own block (`eb 01 cc` repeated) gives a model of about 14 MB, with blocks and gaps each at their
+cap.
 
 **Determinism:** the same bytes, model, caps and tool version give the same model, listing and index, byte for byte.
-Only a time budget can cut a walk differently, and then `limits` says so.
+Only a time budget can cut a walk differently, and then `limits` says so. The budget covers the walk only: reading
+the layout, the executable bytes and the roots before it, and building the listing after it, are bounded by the caps,
+not by the clock.
 
 ## Tests
 
