@@ -11,6 +11,8 @@ import struct
 from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
+from ._model import hexint
+
 STT_FUNC = 2
 MAX_NAME = 256
 CODE_SECTIONS = (".init", ".fini", ".plt", ".text")
@@ -37,17 +39,6 @@ class Found:
     roots_total: int | None = 0  # roots found; None: reading stopped at the cap, the total was not counted
 
 
-def _int(v: Any) -> int:
-    if isinstance(v, int):
-        return v
-    if isinstance(v, str):
-        try:
-            return int(v, 16) if v.startswith("0x") else int(v)
-        except ValueError:
-            return 0
-    return 0
-
-
 def _sections(model: dict[str, Any]) -> list[dict[str, Any]]:
     regs = model.get("regions")
     if not isinstance(regs, list):
@@ -58,7 +49,7 @@ def _sections(model: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _attr(r: dict[str, Any], key: str) -> int:
     attrs = r.get("attrs")
-    return _int(cast("dict[str, Any]", attrs).get(key)) if isinstance(attrs, dict) else 0
+    return (hexint(cast("dict[str, Any]", attrs).get(key)) or 0) if isinstance(attrs, dict) else 0
 
 
 def _type(r: dict[str, Any]) -> str:
@@ -72,14 +63,14 @@ def _file(r: dict[str, Any]) -> tuple[int, int] | None:
     if not isinstance(f, dict):
         return None
     d = cast("dict[str, Any]", f)
-    return _int(d.get("offset")), _int(d.get("size"))
+    return hexint(d.get("offset")) or 0, hexint(d.get("size")) or 0
 
 
 def _addr(r: dict[str, Any]) -> int | None:
     m = r.get("mem")
     if not isinstance(m, dict):
         return None
-    return _int(cast("dict[str, Any]", m).get("addr"))
+    return hexint(cast("dict[str, Any]", m).get("addr"))
 
 
 def _name(data: bytes, strtab: tuple[int, int] | None, off: int) -> str | None:
@@ -117,7 +108,7 @@ def find(data: bytes, model: dict[str, Any], *, arm: bool, max_symbols: int, max
             out.roots_total += 1
         return True
 
-    entry = _int(model.get("entry"))
+    entry = hexint(model.get("entry")) or 0
     if entry and model.get("type") != "REL":
         add(entry, "entry", None)
 

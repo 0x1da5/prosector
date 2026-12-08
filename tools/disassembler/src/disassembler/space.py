@@ -6,23 +6,14 @@ import bisect
 from dataclasses import dataclass
 from typing import Any, cast
 
+from ._model import hexint
+
 
 @dataclass(frozen=True)
 class Span:
     vstart: int
     vend: int  # exclusive
     fstart: int  # file offset of vstart
-
-
-def _hexint(v: Any) -> int | None:
-    if isinstance(v, int):
-        return v
-    if isinstance(v, str):
-        try:
-            return int(v, 16)
-        except ValueError:
-            return None
-    return None
 
 
 def _claim(claimed: list[tuple[int, int]], a: int, b: int) -> list[tuple[int, int]]:
@@ -75,7 +66,7 @@ class Space:
                 continue
             fd = cast("dict[str, Any]", f)
             off, size = fd.get("offset"), fd.get("size")
-            addr = _hexint(cast("dict[str, Any]", mem).get("addr"))
+            addr = hexint(cast("dict[str, Any]", mem).get("addr"))
             if not isinstance(off, int) or not isinstance(size, int) or addr is None or size <= 0:
                 continue
             for a, b in _claim(claimed, addr, addr + size):
