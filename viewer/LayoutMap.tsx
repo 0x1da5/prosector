@@ -739,7 +739,8 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
   // readout: hovered/focused first, else the entry or a group band if picked last, else the host's selection
   // (a host that does not echo `selected` back still gets the last pick, so a tap on a phone shows its details)
   const entryPinned = pick === 'entry' && (selected === null || selected === (model.entry_region ?? null))
-  const groupPinned = pick !== null && !!bandById.get(pick)?.members
+  const pickedGroup = pick !== null ? bandById.get(pick)?.members : undefined
+  const groupPinned = !!pickedGroup
   const shown = hover ?? (entryPinned ? 'entry' : groupPinned ? pick : (selected ?? (pick !== 'entry' ? pick : null)))
   const shownAsBand = shown ? bandById.get(shown) : undefined
   const shownGroup = shownAsBand?.members ? shownAsBand : undefined
@@ -771,6 +772,10 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
     else if (shownBand?.folded?.length)
       readout.push({ text: `+${shownBand.folded.length} overlapping:`, list: { key: shownBand.id, ids: shownBand.folded } })
   }
+
+  // announced to screen readers on a pick only (focus already speaks each band; a hover says nothing)
+  const picked = pick !== null ? byId.get(pick) : undefined
+  const announce = pick === 'entry' ? 'entry point picked' : pickedGroup ? `${pickedGroup.length} regions listed under the map` : picked ? `${regionName(picked)} selected` : ''
 
   const focusRing = ring ? specByKey.get(ring) : undefined
   const bandCount = lay.file.length + lay.mem.length
@@ -855,7 +860,10 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
           )}
         </svg>
       )}
-      <div className="lm-readout" aria-live="polite">
+      <p className="lm-sr" role="status">
+        {announce}
+      </p>
+      <div className="lm-readout">
         {readout.length ? (
           readout.map((l, i) =>
             l.list ? (

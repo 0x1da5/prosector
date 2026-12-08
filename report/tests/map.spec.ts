@@ -26,6 +26,12 @@ test('a click or Enter selects a band and the readout names it', async ({ page }
   await band(page, 'shdr:1').click()
   await expect(band(page, 'shdr:1')).toHaveAttribute('aria-current', 'true')
   await expect(readout).toContainText('.text')
+  // a pick is announced in a short status line; the readout itself is not a live region (hovers say nothing)
+  const status = page.getByTestId('layout-map').getByRole('status')
+  await expect(status).toHaveText('.text selected')
+  await expect(readout).not.toHaveAttribute('aria-live')
+  await band(page, 'shdr:2').hover()
+  await expect(status).toHaveText('.text selected')
   await band(page, 'shdr:2').focus()
   await page.keyboard.press('Enter')
   await expect(band(page, 'shdr:2')).toHaveAttribute('aria-current', 'true')
@@ -119,6 +125,10 @@ test('a crafted 19.5k-region model renders, hovers and clicks inside budget, not
     await frame()
     return [Math.max(...hover), performance.now() - t]
   })
+  // the map is far taller than the window: the readout of a pick near its top is still on screen
+  const readout = (await page.getByTestId('layout-map').locator('.lm-readout').boundingBox())!
+  expect(readout.height).toBeGreaterThan(0)
+  expect(readout.y + readout.height).toBeLessThanOrEqual(900)
   console.log(JSON.stringify({ renderMs, drawn, hoverMs: Math.round(hoverMs), clickMs: Math.round(clickMs) }))
   expect(renderMs).toBeLessThanOrEqual(5_000) // a freeze test: 3 s on a quiet host, 3.2 s seen under load
   expect(drawn).toBeLessThanOrEqual(2000)

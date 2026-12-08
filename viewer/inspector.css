@@ -34,7 +34,8 @@
     --lm-infer-line: var(--infer-line, #fbbf24);
   }
 }
-.lm { width: 100%; min-width: 0; max-width: 100%; overflow: hidden; }
+/* clip, not hidden, where supported: .lm is then no scroll container, so the readout can stick to the viewport */
+.lm { width: 100%; min-width: 0; max-width: 100%; overflow: hidden; overflow: clip; }
 .lm-svg { display: block; max-width: 100%; font: 11px var(--lm-mono); user-select: none; }
 .lm-empty { color: var(--lm-muted); margin: 6px 0; }
 
@@ -81,6 +82,8 @@
 .lm-hl { fill: none; stroke: var(--lm-infer-line); stroke-width: 2; stroke-dasharray: 3 2; pointer-events: none; }
 
 .lm-readout { margin: 6px 0 4px; font: 12px var(--lm-mono); color: var(--lm-fg); min-height: 1.5em; overflow-wrap: anywhere; }
+/* a tall map: the readout stays on screen at the bottom of the viewport while the map is in view */
+.lm-readout:not(:empty) { position: sticky; bottom: 0; z-index: 1; max-height: 40vh; overflow-y: auto; padding: 4px 0; background: var(--lm-panel); border-top: 1px solid var(--lm-line); }
 .lm-readout-hl { color: var(--lm-infer); }
 .lm-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .lm-entry .lm-target { fill: transparent; }
