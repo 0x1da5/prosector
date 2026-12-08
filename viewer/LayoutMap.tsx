@@ -731,9 +731,9 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
   const memLine = [memSub, scaleNote('mem')].filter(Boolean).join(' · ')
   // a narrow map has no second head line: the note joins the title
   const narrowHead = (title: string, column: Column) => (scaleNote(column) ? `${title}, ${scaleNote(column)}` : title)
-  // without a LOAD nothing is mapped (e.g. ET_REL): the column shows section addresses, not a memory image
+  // the model has no loader mappings (no LOAD read, e.g. ET_REL or a cut-off table): the column shows section addresses
   const loaded = model.mappings.length > 0
-  const memTitle = loaded ? 'Memory (from headers)' : 'Section addresses (no LOAD: not a memory image)'
+  const memTitle = loaded ? 'Memory (from headers)' : 'Section addresses (no loader mappings)'
   const headTip = (title: string, sub: string) => (sub ? `${title} · ${sub}` : title)
 
   // readout: hovered/focused first, else the entry or a group band if picked last, else the host's selection

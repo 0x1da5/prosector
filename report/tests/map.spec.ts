@@ -38,6 +38,11 @@ test('a click or Enter selects a band and the readout names it', async ({ page }
   await expect(band(page, 'shdr:1')).not.toHaveAttribute('aria-current')
 })
 
+test('without loader mappings the memory column is headed by the fact', async ({ page }) => {
+  await openMap(page, { ...structuredClone(exampleModel), mappings: [] })
+  await expect(page.getByTestId('layout-map').locator('svg text.lm-head', { hasText: 'Section addresses (no loader mappings)' })).toBeVisible()
+})
+
 test('a model without regions says so', async ({ page }) => {
   await openMap(page, { schema: 'format-inspector/layout@1', format: null, file_size: 10, errors: ['not an ELF file'], regions: [], mappings: [] })
   await expect(page.getByTestId('layout-map').locator('.lm-empty')).toHaveText('No layout regions in this model.')
