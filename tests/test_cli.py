@@ -77,6 +77,7 @@ def test_disasm_text_lists_labels_lines_and_gaps(tmp_path: Path, capsys: pytest.
     ]
     assert lines[lines.index("listing (file offset, address, bytes, instruction; -> a direct target)") + 1 :] == [
         "0 ... 256 executable bytes not walked",
+        "100 <entry>",
         "100 <.text> (section)",
         "100 <main> (symbol)",
         "100 400100 e8 02 00 00 00 call 0x400107 -> 400107",

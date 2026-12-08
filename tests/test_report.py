@@ -102,3 +102,8 @@ def test_the_built_viewer_inlines_safely() -> None:
     js, css = rep._bundle()  # pyright: ignore[reportPrivateUsage]
     assert "</script" not in js.lower() and "</style" not in css.lower()
     assert "prosectorReport" in js
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_the_listing_marks_the_entry_point() -> None:
+    assert '<tr class="r-label"><td>100</td><td colspan="4">&lt;entry&gt;</td></tr>' in page()

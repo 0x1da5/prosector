@@ -222,12 +222,12 @@ def tsv_lines(tsv: bytes) -> Iterator[str]:
 
 
 def disasm_events(model: Model, tsv: bytes) -> Iterator[tuple[str, Any]]:
-    """The listing in file-offset order, with a ("label", root) before the line a named walk root starts at and a
-    ("gap", gap) where executable bytes were not walked; ("line", Line) otherwise."""
+    """The listing in file-offset order, with a ("label", root) before the line the entry point or a named walk root
+    starts at and a ("gap", gap) where executable bytes were not walked; ("line", Line) otherwise."""
     labels: dict[int, list[dict[str, Any]]] = {}
     roots: list[dict[str, Any]] = model.get("roots") or []
     for r in roots:
-        if r.get("name"):
+        if r.get("name") or r["kind"] == "entry":
             labels.setdefault(r["offset"], []).append(r)
     gaps = sorted(model.get("gaps") or [], key=lambda g: g["offset"])
     gi = 0
@@ -248,7 +248,9 @@ def gap_text(gap: dict[str, Any]) -> str:
 
 
 def label_text(root: dict[str, Any]) -> str:
-    return f"<{shown(root['name'])}> ({root['kind']})"
+    """`<name> (kind)` for a named walk root; `<entry>` for the entry point, which has no name."""
+    kind = shown(str(root["kind"]))
+    return f"<{shown(root['name'])}> ({kind})" if root.get("name") else f"<{kind}>"
 
 
 def disasm_text(model: Model, tsv: bytes, name: str) -> Iterator[str]:
