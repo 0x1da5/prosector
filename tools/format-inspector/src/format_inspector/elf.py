@@ -114,12 +114,18 @@ def parse_header(data: bytes) -> Header | str:
 def parse_phdrs(data: bytes, h: Header, first_shdr: Shdr | None = None) -> tuple[list[Phdr], int, list[str]]:
     """(entries read, declared count, errors). Stops at the first entry outside the file.
 
-    PN_XNUM: when e_phnum is 0xffff the real count is shdr[0].sh_info (as readelf does).
+    PN_XNUM: when e_phnum is 0xffff the real count is shdr[0].sh_info (as readelf does); with no shdr[0] the
+    0xffff is read as the count. Either way without a usable count, `errors` says so.
     """
     errors: list[str] = []
     total = h.phnum
-    if total == PN_XNUM and first_shdr is not None:
-        total = first_shdr.info
+    if total == PN_XNUM:
+        if first_shdr is None:
+            errors.append("e_phnum is PN_XNUM (0xffff) but there is no section header 0 to hold the count")
+        else:
+            total = first_shdr.info
+            if total == 0:
+                errors.append("e_phnum is PN_XNUM (0xffff) but shdr[0].sh_info is 0: no program headers read")
     if total == 0:
         return [], 0, errors
     e = h.end

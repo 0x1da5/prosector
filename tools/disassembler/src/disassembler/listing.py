@@ -8,6 +8,7 @@ from typing import Any, cast
 from format_inspector import layout
 
 from . import _cs, roots, walk
+from ._model import hexint
 from ._meta import INDEX_SCHEMA, SCHEMA, __version__
 from .arch import select
 from .space import Space
@@ -27,17 +28,6 @@ def _hex(n: int) -> str:
     return f"0x{n:x}"
 
 
-def _int(v: Any) -> int:
-    if isinstance(v, int):
-        return v
-    if isinstance(v, str):
-        try:
-            return int(v, 16)
-        except ValueError:
-            return 0
-    return 0
-
-
 def _flags(model: dict[str, Any]) -> int:
     regions = model.get("regions")
     for r in cast("list[Any]", regions) if isinstance(regions, list) else []:
@@ -45,7 +35,7 @@ def _flags(model: dict[str, Any]) -> int:
             d = cast("dict[str, Any]", r)
             attrs = d.get("attrs")
             if d.get("id") == "hdr" and isinstance(attrs, dict):
-                return _int(cast("dict[str, Any]", attrs).get("flags"))
+                return hexint(cast("dict[str, Any]", attrs).get("flags")) or 0
     return 0
 
 
@@ -82,10 +72,12 @@ def disassemble(data: bytes, model: dict[str, Any] | None = None, caps: walk.Cap
     lm = layout(data) if model is None else model
     if lm.get("format") != "elf":
         out = _base(None)
-        out["reason"] = "not an ELF file"
+        errs = lm.get("errors")
+        first = cast("list[Any]", errs)[0] if isinstance(errs, list) and errs else None
+        out["reason"] = first if isinstance(first, str) else "not an ELF file"  # e.g. "unsupported ELF class"
         return Listing(out, b"", _empty_index())
     out = _base("elf")
-    arch = select(_int(lm.get("machine")), 64 if lm.get("class") == "ELF64" else 32, lm.get("endian") == "little",
+    arch = select(hexint(lm.get("machine")) or 0, 64 if lm.get("class") == "ELF64" else 32, lm.get("endian") == "little",
                   _flags(lm))  # fmt: skip
     if isinstance(arch, str):
         out["reason"] = arch
@@ -102,6 +94,13 @@ def disassemble(data: bytes, model: dict[str, Any] | None = None, caps: walk.Cap
     found = roots.find(data, lm, arm=arch.thumb_mode is not None, max_symbols=caps.symbols, max_roots=caps.roots)
     errors = list(found.errors)
     limits: list[dict[str, Any]] = []
+    lm_limits = lm.get("limits")
+    for x in cast("list[Any]", lm_limits) if isinstance(lm_limits, list) else []:
+        # sections past the layout's cap were not read for roots either
+        if isinstance(x, dict) and cast("dict[str, Any]", x).get("what") == "sections":
+            d = cast("dict[str, Any]", x)
+            if isinstance(d.get("shown"), int) and isinstance(d.get("total"), int):
+                limits.append({"what": "sections", "shown": d["shown"], "total": d["total"]})
     if found.symbols_read < found.symbols_total:
         limits.append({"what": "symbols", "shown": found.symbols_read, "total": found.symbols_total})
     if found.slots_read < found.slots_total:

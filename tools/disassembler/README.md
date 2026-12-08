@@ -13,8 +13,9 @@ out. It uses `format_inspector` (the sibling tool) for the file's layout.
 python -m disassembler listing <path> [--tsv listing.tsv] [--idx listing.idx] [--time-budget S]
 ```
 
-prints the model as JSON (sorted keys, no indent) on stdout and writes the listing and its index to the files named; exit 2 if
-the path is unreadable.
+prints the model as JSON (sorted keys, no indent) on stdout and writes the listing and its index to the files named. Exit 2, with a
+message on stderr, when the path cannot be read or is not a regular file (a directory, a FIFO, a device), or when an
+output file cannot be written; file names in messages are escaped.
 
 ```python
 from disassembler import Caps, disassemble
@@ -29,11 +30,12 @@ r.model, r.tsv, r.index
   has bit 0 set; BE8 code is little-endian), AArch64 (EM_AARCH64), MIPS32/64 (EM_MIPS, endian from the header),
   PowerPC 32/64 (EM_PPC, EM_PPC64), SPARC (EM_SPARC, EM_SPARCV9). Any other machine: `arch: null` and a `reason`.
 - **Executable bytes:** the file-backed part of every PT_LOAD with the X flag. Where two such mappings claim one
-  address the one with the lower program-header index wins.
+  address the one with the lower program-header index wins. A relocatable file (ET_REL: `.o`, `.ko`) has, as a rule,
+  no PT_LOAD, so nothing in it is walked (`reason`: `no executable mapped bytes`); its e_entry is never a root.
 - **Walk roots** (`roots[]`, `kind`): `entry` (e_entry), `symbol` (FUNC symbols with a nonzero value in `.symtab` and `.dynsym`; the
   name, at most 256 bytes), `init` / `fini` / `preinit` (nonzero pointers in `.init_array`, `.fini_array`,
   `.preinit_array`; a slot left zero for a relocation is not a root), `section` (the start of `.init`, `.fini`,
-  `.plt`, `.text` when executable). A walk root outside the executable bytes is not walked; `errors[]` counts them. At most 4 × the roots cap of array
+  `.plt`, `.text` when executable; on ARM it is walked in the mode of another root at the same address, else as ARM). A walk root outside the executable bytes is not walked; `errors[]` counts them. At most 4 × the roots cap of array
   slots are read (`array_slots` in `limits[]`).
 - **The walk:** a worklist ordered by address. From each start, one instruction after another until an unconditional
   jump, a return, a trap, a byte that does not decode, the end of the mapped range, or an address already decoded.
@@ -48,10 +50,12 @@ r.model, r.tsv, r.index
 ## The model (`disassembler/listing@1`, see `schema/listing-1.schema.json`)
 
 `schema`, `tool {name, version}`, `capstone`, `format` (`elf` or null), `arch`, `mode` (`"64 little"`,
-`"arm little"`…), `reason` (why nothing was walked, else null), `roots[]` (`{vaddr, offset, kind, name?, mode?}`),
+`"arm little"`…), `reason` (why nothing was walked, else null; for a file the layout does not read as ELF, its first error,
+such as `not an ELF file` or `unsupported ELF class`), `roots[]` (`{vaddr, offset, kind, name?, mode?}`),
 `blocks[]` (runs of consecutively decoded instructions, a new one at every path start: `{offset, vaddr, size, count, from: {kind, offset?}, mode?}`;
 `from` is how the walk first reached the block: a root kind, or `call` / `jump` / `branch` from the instruction at
-`offset`), `gaps[]` (`{offset, size}`), `indirect[]` and `conflicts[]` (file offsets), `limits[]`
+`offset`; the schema also names `fallthrough`, which is reserved and never produced, since a block begins only at a path
+start), `gaps[]` (`{offset, size}`), `indirect[]` and `conflicts[]` (file offsets), `limits[]`
 (`{what, shown, total}`; `total` null when the walk stopped before counting), `errors[]`, `instructions`,
 `executable_bytes`, `walked_bytes`. Addresses are lowercase hex strings; offsets and sizes integers.
 
@@ -63,11 +67,16 @@ a binary search and one bounded read.
 
 **Caps** (`Caps`, each hit recorded in `limits[]`): 2,000,000 instructions, 200,000 walk roots, 100,000 symbols read,
 48 MiB of listing text and an optional time budget (`time_s`) end the walk cleanly; the model lists at most 100,000
-blocks, gaps, indirect offsets and conflicts each (the listing keeps every instruction). A file whose every
-instruction is its own block (`eb 01 cc` repeated) stays a model of a few MiB.
+blocks, gaps, indirect offsets and conflicts each (the listing keeps every instruction). When the layout model
+lists only part of the section headers (its `sections` limit), the same entry is in `limits[]` here: the sections past
+it are not read for roots. A file whose every
+instruction is its own block (`eb 01 cc` repeated) gives a model of about 14 MB, with blocks and gaps each at their
+cap.
 
 **Determinism:** the same bytes, model, caps and tool version give the same model, listing and index, byte for byte.
-Only a time budget can cut a walk differently, and then `limits` says so.
+Only a time budget can cut a walk differently, and then `limits` says so. The budget covers the walk only: reading
+the layout, the executable bytes and the roots before it, and building the listing after it, are bounded by the caps,
+not by the clock.
 
 ## Tests
 

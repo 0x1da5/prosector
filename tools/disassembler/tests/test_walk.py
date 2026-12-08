@@ -228,7 +228,7 @@ def test_a_system_binary_walks_without_errors_and_deterministically(path: str) -
 @pytest.mark.slow
 def test_hostile_every_instruction_its_own_block_stays_bounded() -> None:
     """`eb 01 cc` x 400,000: each `jmp +1` skips one byte, so every instruction starts a block. The model's lists are
-    capped (recorded in limits) and the model stays a few MiB."""
+    capped (recorded in limits) and the model stays about 14 MB."""
     r = disassemble(build(Spec(code=b"\xeb\x01\xcc" * 400_000)))
     m = r.model
     assert m["instructions"] == 400_000
@@ -262,3 +262,102 @@ def test_a_block_starts_at_every_path_start() -> None:
 def test_init_array_slots_read_are_capped() -> None:
     m = disassemble(build(x86_spec(init_array=[0] * 5000)), caps=Caps(roots=10)).model
     assert any(x["what"] == "array_slots" for x in m["limits"])
+
+
+# --- fix round 2 -------------------------------------------------------------------------------------------------
+
+
+def _space_model(maps: list[tuple[int, int, int]]) -> dict[str, object]:
+    """A layout model with one R-X LOAD per (file offset, vaddr, size)."""
+    return {
+        "regions": [{"kind": "segment", "id": f"phdr:{i}", "perms": "R-X"} for i in range(len(maps))],
+        "mappings": [{"segment": f"phdr:{i}", "file": {"offset": o, "size": n}, "mem": {"addr": f"0x{a:x}"}}
+                     for i, (o, a, n) in enumerate(maps)],
+    }  # fmt: skip
+
+
+def test_space_lower_program_header_wins_per_address() -> None:
+    """Against a byte-by-byte reference: each vaddr maps through the first mapping (by index) that holds it."""
+    import random
+
+    from disassembler.space import Space
+
+    rnd = random.Random(7)
+    for _ in range(200):
+        maps = [(rnd.randrange(0, 500), rnd.randrange(0, 200), rnd.randrange(0, 60)) for _ in range(rnd.randrange(8))]
+        sp = Space(_space_model(maps))
+        for v in range(0, 270):
+            want = next((o + v - a for o, a, n in maps if n > 0 and a <= v < a + n), None)
+            s = sp.find(v)
+            assert (None if s is None else s.fstart + v - s.vstart) == want
+        assert all(x.vend <= y.vstart for x, y in zip(sp.spans, sp.spans[1:], strict=False))
+
+
+def test_space_many_overlapping_mappings_build_fast() -> None:
+    """1,500 narrow then 1,500 wide R-X LOADs over one range (a crafted header): each wide one is cut against only
+    the claimed ranges it touches. This took minutes when every mapping was cut against every span."""
+    import time
+
+    from disassembler.space import Space
+
+    n = 1500
+    maps = [(10 * i, 0x10000 + 10 * i, 5) for i in range(n)] + [(0, 0x10000, 10 * n)] * n
+    t = time.monotonic()
+    sp = Space(_space_model(maps))
+    assert time.monotonic() - t < 2
+    assert len(sp.spans) == 2 * n  # n narrow pieces and the n holes between them, from the first wide mapping
+    assert sp.file_ranges() == [(0, 10 * n)]
+
+
+def test_thumb_it_block_keeps_its_condition_across_decode_chunks() -> None:
+    """31 nops, `it eq` at +62 (the end of the first 64-byte chunk), `bxeq lr`, `movs r0, #1`, `bx lr`. Capstone
+    keeps IT state only within one call, so the walk never ends a chunk inside an IT block: `bxeq lr` stays a
+    conditional return and the path goes on."""
+    o = CODE_OFF
+    code = bytes.fromhex("00bf") * 31 + bytes.fromhex("08bf 7047 0120 7047")
+    r = disassemble(build(Spec(code=code, machine=40, cls=32, entry=va(o) | 1)))
+    got = by_off(r.tsv)
+    assert got[o + 62][4:6] == ["it", "eq"]
+    assert got[o + 64][4] == "bxeq"
+    assert got[o + 66][4:6] == ["movs", "r0, #1"] and got[o + 68][4] == "bx"
+    assert r.model["gaps"] == [{"offset": 0, "size": o}]
+
+
+def test_arm_section_root_takes_the_mode_of_a_thumb_root_at_its_address() -> None:
+    """`.text` starts with Thumb code (`movs r0, #0; bx lr; nop; bx lr`) named by a Thumb symbol; the entry is a
+    Thumb address 4 bytes in. The section root must not decode those bytes as ARM and hide both."""
+    o = CODE_OFF
+    code = bytes.fromhex("0020 7047 00bf 7047")
+    r = disassemble(build(Spec(code=code, machine=40, cls=32, entry=va(o + 4) | 1, symbols=[Sym("f", va(o) | 1)])))
+    got = by_off(r.tsv)
+    assert [got[k][4] for k in sorted(got)] == ["movs", "bx", "nop", "bx"]
+    assert all(x.get("mode") == "thumb" for x in r.model["roots"])
+    assert all(b.get("mode") == "thumb" for b in r.model["blocks"])
+
+
+def test_empty_symbol_table_is_not_cut_off() -> None:
+    m = disassemble(build(Spec(code=b"\xc3", symtab_size=0))).model
+    assert not any("cut off" in e for e in m["errors"])
+
+
+def test_an_elf_with_an_unsupported_class_gives_the_layout_reason() -> None:
+    data = bytearray(build(x86_spec()))
+    data[4] = 3
+    assert disassemble(bytes(data)).model["reason"] == "unsupported ELF class"
+    assert disassemble(b"\x7fELF\x02").model["reason"] == "truncated ELF header"
+
+
+def test_sections_past_the_layout_cap_are_a_listing_limit() -> None:
+    """7,002 section headers (the layout lists 7,000): the ones past the cap are not read for roots either."""
+    e = "<"
+    code_off = 64 + 56
+    ph = struct.pack(e + "IIQQQQQQ", 1, 5, 0, 0x400000, 0x400000, code_off + 1, code_off + 1, 0x1000)
+    shoff = code_off + 8
+    nsec = 7002
+    head = b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack(e + "HHIQQQIHHHHHH", 2, 62, 1, 0x400000 + code_off, 64,
+                                                            shoff, 0, 64, 56, 1, 64, nsec, 0)  # fmt: skip
+    data = head + ph + b"\xc3" + bytes(7) + bytes(64 * nsec)
+    m = disassemble(data).model
+    assert m["instructions"] == 1
+    assert {"what": "sections", "shown": 7000, "total": nsec} in m["limits"]
+    assert not any(x["what"] == "sections" for x in disassemble(build(x86_spec())).model["limits"])

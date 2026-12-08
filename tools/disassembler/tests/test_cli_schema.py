@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -32,6 +33,30 @@ def test_cli_missing_file_exit_2(tmp_path: Path) -> None:
         capture_output=True, text=True, timeout=60, check=False,
     )  # fmt: skip
     assert r.returncode == 2 and r.stdout == "" and "cannot read" in r.stderr
+
+
+def _cli(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, "-m", "disassembler", "listing", *args], capture_output=True, text=True,
+                          timeout=60, check=False)  # fmt: skip
+
+
+def test_cli_escapes_the_file_name_and_refuses_what_is_not_a_regular_file(tmp_path: Path) -> None:
+    r = _cli(str(tmp_path / "x\x1b]0;t\x07"))
+    assert r.returncode == 2 and "\x1b" not in r.stderr and "x\\x1b]0;t\\x07" in r.stderr
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+    for p in [str(tmp_path), str(fifo)] + (["/dev/zero"] if os.path.exists("/dev/zero") else []):
+        r = _cli(p)
+        assert r.returncode == 2 and r.stdout == "" and "not a regular file" in r.stderr, p
+
+
+def test_cli_unwritable_output_is_a_message_and_exit_2(tmp_path: Path) -> None:
+    p = tmp_path / "x.elf"
+    p.write_bytes(build(Spec(code=b"\xc3")))
+    for opt in ("--tsv", "--idx"):
+        for out in (tmp_path / "no" / "such", tmp_path):
+            r = _cli(str(p), opt, str(out))
+            assert r.returncode == 2 and "cannot write" in r.stderr and "Traceback" not in r.stderr, (opt, out)
 
 
 def _check(schema: dict[str, Any], value: Any, defs: dict[str, Any], where: str) -> None:

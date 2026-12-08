@@ -6,6 +6,7 @@ from typing import Any
 
 from ._meta import SCHEMA, __version__
 from .elf import (
+    ET_REL,
     PT_LOAD,
     PT_PHDR,
     SHF_ALLOC,
@@ -289,7 +290,7 @@ def layout(data: bytes) -> dict[str, Any]:
         limits.append({"what": "segments", "shown": len(shown_segs), "total": ph_total})
 
     # sections
-    strtab = shdrs[strndx] if 0 <= strndx < len(shdrs) else None
+    strtab = shdrs[strndx] if 0 < strndx < len(shdrs) else None  # SHN_UNDEF (0): no name table
     if shdrs and strtab is None and strndx != 0:
         errs.add("e_shstrndx does not name a section")
     shown_secs: list[Shdr] = shdrs[:MAX_SECTION_REGIONS]
@@ -389,7 +390,7 @@ def _entry_region(h: Header, secs: list[Shdr], segs: list[Phdr]) -> str | None:
     """Smallest alloc section containing e_entry, else the first LOAD segment containing it."""
     if h.entry == 0:  # gABI: e_entry 0 means no entry point
         return None
-    if h.type == 1:  # relocatable: addresses are section-relative, e_entry means nothing
+    if h.type == ET_REL:  # relocatable: addresses are section-relative, e_entry means nothing
         return None
     e = h.entry
     best: Shdr | None = None

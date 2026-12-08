@@ -9,8 +9,11 @@ hostile headers produce `errors[]` and `limits[]` entries in the model, never an
 ## Use
 
 ```
-python -m format_inspector layout <path>     # model as JSON on stdout (sorted keys); exit 2 if the path is unreadable
+python -m format_inspector layout <path>     # model as JSON on stdout (sorted keys)
 ```
+
+Exit 2, with a message on stderr, when the path cannot be read or is not a regular file (a directory, a FIFO, a
+device); a regular file that is not ELF exits 0 with that fact in the model. File names in messages are escaped.
 
 ```python
 from format_inspector import layout
@@ -44,7 +47,8 @@ Facts only; judgments belong to the host.
 - `limits[]` (`{what, shown, total}`) reports anything capped. `errors[]` lists what the parser noticed while reading
   the headers, as plain facts: header fields that point outside the file (e_phoff, e_shoff, a segment's or section's
   file range), header tables cut off by the end of the file or with a too-small entry size, e_shstrndx naming no
-  section, an sh_name outside the name table and names cut at the length cap, a PT_PHDR whose p_vaddr disagrees with
+  section (0, SHN_UNDEF, means no name table: names are empty, not an error), e_phnum PN_XNUM with no usable
+  count in section header 0, an sh_name outside the name table and names cut at the length cap, a PT_PHDR whose p_vaddr disagrees with
   the derived table address, p_memsz smaller than p_filesz, memory ranges past the end of the address space or a
   mapping below address 0, and declared counts clamped to 2^53-1. The list is itself capped; the last entry then says
   how many more were not listed.
