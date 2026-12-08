@@ -24,6 +24,15 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
 - The readable text of `prosector inspect` and `disasm`, and the page of `prosector report`, are for people. They are
   not part of the contract and may change in any release.
 
+## Tiers: what a host must use and what is optional
+1. **The engine** (`tools/*` and the schemas above) is the only required tier. It is view-free: no colours,
+   positions, wording or view hints. A host may build its own viewer from the JSON alone
+   (`tests/test_tiers.py` draws a map from nothing else).
+2. **`viewer/scale.ts`** (pure TypeScript, no React) is optional: the size and position maths a map needs.
+3. **`viewer/LayoutMap`** with its props, its exports and the `--lm-*` variables is optional: a ready-made map.
+
+prosector's own UI (`src/prosector`, `report/`) is a contract for no one.
+
 ## What is a breaking change
 A change a reader of `@n` may trip on is a new version, `@n+1`, with a new schema file beside the old one:
 - a field removed, renamed or given another type;
