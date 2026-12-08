@@ -96,3 +96,9 @@ def test_home_script_words_and_heartbeat() -> None:
     assert "prosector could not finish this file" in js and "This file is larger than 512 MiB" in js
     assert 'addEventListener("visibilitychange"' in js and 'addEventListener("pageshow"' in js
     assert 'addEventListener("visibilitychange"' in inline(pages.wrapper_page("a")[0], "script")
+
+
+def test_pages_guard_drops_and_unreadable_files() -> None:
+    assert "addEventListener(t, (e) => e.preventDefault())" in pages.HOME_JS
+    assert "folder, or a file the browser cannot read" in pages.HOME_JS
+    assert 'id="save" type="button" disabled' in pages.WRAPPER

@@ -77,6 +77,7 @@ test('from the launch page to a report, under the pages\' policies', async ({ pa
   await expect(page.getByRole('link', { name: '← another file' })).toBeVisible()
   await expect(page.locator('#nm')).toHaveText('small.elf')
   const frame = page.frameLocator('iframe[title=report]')
+  await expect(page.locator('#save')).toBeEnabled()
   await expect(frame.locator('h1')).toContainText('small.elf')
   await expect(frame.locator('#prosector-layout .lm svg.lm-svg')).toBeVisible()
 
@@ -84,5 +85,23 @@ test('from the launch page to a report, under the pages\' policies', async ({ pa
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\/$/)
   await expect(page.locator('.recent')).toContainText('Opened in this window')
   await expect(page.locator('.recent a', { hasText: 'small.elf' })).toBeVisible()
+
+  // a drop outside the zone must not take the window away
+  const outside = await page.evaluate(() => {
+    const e = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() })
+    document.body.dispatchEvent(e)
+    return e.defaultPrevented
+  })
+  expect(outside).toBe(true)
+  // a folder (a File whose bytes cannot be read) gets its own words, not "the app may have stopped"
+  await page.evaluate(() => {
+    const slice = Blob.prototype.slice
+    Blob.prototype.slice = function (...a) {
+      return (this as File).name === 'folder.bin' ? ({ arrayBuffer: () => Promise.reject(new DOMException('x', 'NotReadableError')) } as Blob) : slice.apply(this, a)
+    }
+  })
+  await page.locator('input[type=file]').setInputFiles({ name: 'folder.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('x') })
+  await expect(page.getByText('This is a folder, or a file the browser cannot read')).toBeVisible()
+  await expect(page.getByText('could not reach its app')).toHaveCount(0)
   expect(problems).toEqual([])
 })

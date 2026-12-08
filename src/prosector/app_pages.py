@@ -55,7 +55,9 @@ const el = (tag, cls, text) => {
 };
 const say = (root, ...kids) => root.replaceChildren(...kids);
 const panel = (cls, ...kids) => { const d = el("div", cls); d.append(...kids); return d; };
-const NOSESSION = "Open prosector from its icon (or run `prosector app`).";
+const NOSESSION = "Open prosector from its icon (or run `prosector app`). Pages open only in the window that read them.";
+// A file dropped outside the drop zone would be opened by the browser, and an app window has no way back.
+for (const t of ["dragover", "drop"]) addEventListener(t, (e) => e.preventDefault());
 const beat = () => sessionStorage.getItem(S) && api("/alive", { method: "POST" }).catch(() => {});
 setInterval(beat, 10000);  // a hidden tab's timers slow down, so a return to the window beats at once
 document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && beat());
@@ -73,6 +75,7 @@ const WORDS = {
   413: ["This file is larger than 512 MiB", "The app reads files up to 512 MiB. For bigger ones: prosector report <file> -o page.html."],
   422: ["The report's viewer script is not built.", "This install came from a source checkout without `npm run build`. Install the release wheels (see the README), or run `npm ci && npm run build` in the checkout."],
   0: ["prosector could not reach its app", "The app may have stopped. Open prosector from its icon again."],
+  unreadable: ["This is a folder, or a file the browser cannot read", "Drop a single file, or use Choose a file…"],
 };
 const crash = ["prosector could not finish this file", "An internal error (a bug, please report it with the file's sha256). The app keeps running."];
 async function hello() {
@@ -89,10 +92,13 @@ async function upload(file) {
   if (!out.id) throw { status: r.status, detail: out.detail };
   return out.id;
 }
+// A dropped folder arrives as a File whose bytes cannot be read; one byte tells before anything is sent.
+const readable = (f) => f.slice(0, 1).arrayBuffer().then(() => true, () => false);
 async function take(files) {
   let id = null, f = null;
   try {
     for (f of files) {
+      if (!(await readable(f))) return fail(f.name, ...WORDS.unreadable);
       if (f.size > MAX) return fail(f.name, ...WORDS[413]);
       id = await upload(f);
     }
@@ -155,6 +161,7 @@ save.onclick = () => {
   const mine = ((await list.json()).pages || []).find((p) => p.id === id);
   nm.textContent = mine ? mine.name : "report";
   frame.srcdoc = await page.text();
+  save.disabled = false;
 })();
 """
 )
@@ -186,7 +193,7 @@ WRAPPER = f"""<!DOCTYPE html>
 <style>{CSS}</style></head>
 <body class="frame" data-id="@ID@">
 <div class="rbar"><a href="/">← another file</a><span class="nm" id="nm"></span>
-<button class="btn" id="save" type="button">save page</button></div>
+<button class="btn" id="save" type="button" disabled>save page</button></div>
 <iframe id="f" title="report" sandbox="allow-scripts"></iframe>
 <script>{WRAP_JS}</script></body></html>
 """
