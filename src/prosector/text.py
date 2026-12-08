@@ -32,6 +32,12 @@ def _n(v: int) -> str:
     return f"{v:,}"
 
 
+def _count(model: Model, key: str, one: str, many: str = "") -> str:
+    """How many items the model's list `key` holds, with the noun in the right number."""
+    n = len(model.get(key) or [])
+    return f"{_n(n)} {one if n == 1 else many or one + 's'}"
+
+
 def _dash(v: Any) -> str:
     return "-" if v is None or v == "" else shown(str(v))
 
@@ -88,9 +94,9 @@ def disasm_facts(model: Model) -> Facts:
         ),
         (
             "structure",
-            f"{_n(len(model.get('blocks') or []))} blocks, {_n(len(model.get('gaps') or []))} gaps not walked,"
-            f" {_n(len(model.get('indirect') or []))} indirect branches, {_n(len(model.get('conflicts') or []))}"
-            " conflicts",
+            f"{_count(model, 'blocks', 'block')}, {_count(model, 'gaps', 'gap')} not walked,"
+            f" {_count(model, 'indirect', 'indirect branch', 'indirect branches')},"
+            f" {_count(model, 'conflicts', 'conflict')}",
         ),
         (
             "schema",
@@ -110,8 +116,8 @@ def notes(model: Model) -> list[tuple[str, list[str]]]:
             (
                 f"limits ({len(limits)})",
                 [
-                    f"{shown(str(lim['what']))}: {_n(lim['shown'])} shown of "
-                    + ("not counted" if lim.get("total") is None else _n(lim["total"]))
+                    f"{shown(str(lim['what']))}: {_n(lim['shown'])} "
+                    + ("shown, total not counted" if lim.get("total") is None else f"of {_n(lim['total'])} shown")
                     for lim in limits
                 ],
             )

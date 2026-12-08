@@ -94,7 +94,7 @@ def _parser() -> argparse.ArgumentParser:
         version=f"prosector {__version__} (format-inspector {format_inspector.__version__},"
         f" disassembler {disassembler.__version__})",
     )
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="{inspect,disasm,report}")
     ip = sub.add_parser("inspect", help="how the file sits on disk and how a loader would map it")
     ip.add_argument("path")
     ip.add_argument("--json", action="store_true", help="print the format-inspector/layout@1 model instead")

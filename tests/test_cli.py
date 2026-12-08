@@ -221,3 +221,15 @@ def test_why_nothing_was_walked_is_said_when_the_machine_is_known(
     assert rc == 0 and words(out)[1:3] == ["arch x86 (64 little)", "reason no executable mapped bytes"]
     rc, out = run(capsys, main, ["disasm", str(elf(tmp_path, "b.elf"))])
     assert "reason" not in out
+
+
+def test_counts_and_limits_read_as_plain_words() -> None:
+    from prosector.text import disasm_facts, notes
+
+    one = {"schema": "disassembler/listing@1", "arch": "x86", "mode": "64 little"}
+    one |= {"blocks": [{}], "gaps": [{}], "indirect": [{}], "conflicts": [{}]}
+    assert dict(disasm_facts(one))["structure"] == "1 block, 1 gap not walked, 1 indirect branch, 1 conflict"
+    limits = [{"what": "listing_bytes", "shown": 48, "total": None}, {"what": "symbols", "shown": 2, "total": 9}]
+    assert notes({"limits": limits}) == [
+        ("limits (2)", ["listing_bytes: 48 shown, total not counted", "symbols: 2 of 9 shown"])
+    ]

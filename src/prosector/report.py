@@ -98,7 +98,7 @@ def _listing(model: dict[str, Any], tsv: bytes, cap: int) -> str:
         f"All {total:,} decoded instructions, by file offset."
         if listed >= total
         else f"The first {listed:,} of {total:,} decoded instructions, by file offset (the cap of this page);"
-        " `prosector disasm` prints them all."
+        " prosector disasm prints them all."
     )
     head = "<tr><th>offset</th><th>address</th><th>bytes</th><th>instruction</th><th>direct target</th></tr>"
     return (
@@ -134,7 +134,7 @@ def report(data: bytes, name: str, lines: int | None = None, time_s: float | Non
 <section class="r-sec" aria-labelledby="r-layout"><h2 id="r-layout">Layout</h2>
 {_dl(layout_facts(model))}
 <div id="prosector-layout" class="r-map"></div>
-<noscript><p class="r-cap">The layout map needs JavaScript; `prosector inspect` prints the same facts as text.</p></noscript>
+<noscript><p class="r-cap">The layout map needs JavaScript; prosector inspect prints the same facts as text.</p></noscript>
 </section>
 <section class="r-sec" aria-labelledby="r-code"><h2 id="r-code">Code</h2>
 {_dl(disasm_facts(walk.model))}
