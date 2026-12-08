@@ -113,15 +113,15 @@ def _app(args: argparse.Namespace) -> int:
         )
         return 2
     folder: Path | None = None
+    proc: subprocess.Popen[bytes] | None = None
     try:
         problem = bundle_problem()
         if problem:
             print(f"prosector: {problem}", file=sys.stderr)
-        kind = (
-            "default"
-            if args.browser == "default" or (args.browser == "auto" and not launch.find_app_browser())
-            else "app"
-        )
+        browser = None if args.browser == "default" else launch.find_app_browser()
+        if args.browser == "app" and not browser and not args.no_browser:
+            print("prosector: no app-mode browser found; using the default browser", file=sys.stderr)
+        kind = "app" if browser else "default"
         answer = launch.default_browser_desktop() if kind == "default" and not args.no_browser else ""
         folder = launch.private_dir(launch.folder_choice(kind, answer, Path.home(), os.environ))
         page = launch.write_launch_page(folder, app.port, app.launch_token)
@@ -129,7 +129,7 @@ def _app(args: argparse.Namespace) -> int:
         app.serve_in_thread()
         opened: subprocess.Popen[bytes] | bool = False
         if not args.no_browser:
-            opened = launch.open_window(page, args.browser, folder)
+            opened = launch.open_window(page, browser, folder)
             if not opened:
                 print("prosector: no browser could be opened", file=sys.stderr)
         proc = opened if isinstance(opened, subprocess.Popen) else None
@@ -138,11 +138,16 @@ def _app(args: argparse.Namespace) -> int:
         else:
             print(f"prosector app: open {page} (readable only by you)", flush=True)
         app.run_until_idle(proc)
-        if proc is not None and proc.poll() is None:
-            proc.terminate()
     except KeyboardInterrupt:
         pass
     finally:
+        if proc is not None and proc.poll() is None:  # its own session: Ctrl-C never reaches it
+            proc.terminate()
+            try:
+                proc.wait(5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
         app.shutdown()
         if folder is not None:
             shutil.rmtree(folder, ignore_errors=True)

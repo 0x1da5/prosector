@@ -72,10 +72,9 @@ def test_token_not_in_argv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         def __init__(self, args: list[str], **kw: Any) -> None:
             seen.append((args, kw))
 
-    monkeypatch.setattr(launch, "find_app_browser", lambda: "chromium")
     monkeypatch.setattr(subprocess, "Popen", Fake)
     page = launch.write_launch_page(tmp_path, 1234, "SECRET-TOKEN")
-    launch.open_window(page, "auto", tmp_path)
+    launch.open_window(page, "chromium", tmp_path)
     args, kw = seen[0]
     assert args[0] == "chromium" and any(a.startswith("--app=file:") for a in args)
     assert not any("SECRET-TOKEN" in a for a in args)
@@ -247,3 +246,37 @@ def test_missing_bundle_is_said_once(capsys: pytest.CaptureFixture[str], monkeyp
     monkeypatch.setattr(cli, "bundle_problem", lambda: "no bundle here")
     code, _ = _run_main(["app", "--no-browser"], monkeypatch)
     assert code == 0 and capsys.readouterr().err.count("no bundle here") == 1
+
+
+def test_ctrl_c_terminates_the_window_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    folders: list[Path] = []
+    monkeypatch.setattr(launch, "find_app_browser", lambda: "chromium")
+    monkeypatch.setattr(launch, "open_window", lambda page, browser, folder: (folders.append(folder), child)[1])
+
+    def stop(self: App, *a: Any, **k: Any) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(App, "run_until_idle", stop)
+    try:
+        assert cli.main(["app"]) == 0
+        assert child.poll() is not None and not folders[0].exists()
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_explicit_app_without_browser_falls_back_to_default(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folders: list[str] = []
+    monkeypatch.setattr(launch, "find_app_browser", lambda: None)
+    monkeypatch.setattr(launch, "default_browser_desktop", lambda: "firefox_firefox.desktop")
+    monkeypatch.setattr(
+        launch, "folder_choice", lambda kind, answer, home, env: (folders.append(f"{kind}:{answer}"), Path("/tmp"))[1]
+    )
+    monkeypatch.setattr(launch.webbrowser, "open", lambda url: False)
+    code, _ = _run_main(["app", "--browser", "app"], monkeypatch)
+    out = capsys.readouterr()
+    assert code == 0 and folders == ["default:firefox_firefox.desktop"]
+    assert "no app-mode browser found" in out.err and "(opened in a window)" not in out.out

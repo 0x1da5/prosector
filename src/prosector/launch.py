@@ -71,21 +71,23 @@ def default_browser_desktop() -> str:
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
-def open_window(page: Path, mode: Literal["auto", "app", "default"], folder: Path) -> subprocess.Popen[bytes] | bool:
-    """Show `page` in a window. A process (app mode: it ends when the window closes), or whether the default
-    browser took it."""
-    browser = find_app_browser() if mode in ("auto", "app") else None
+def open_window(page: Path, browser: str | None, folder: Path) -> subprocess.Popen[bytes] | bool:
+    """Show `page` in a window: in app mode with `browser` (a process that ends when the window closes), else in
+    the default browser (whether it took it)."""
     if browser:
-        return subprocess.Popen(
-            [
-                browser,
-                f"--app={page.as_uri()}",
-                f"--user-data-dir={folder / 'profile'}",
-                "--no-first-run",
-                "--no-default-browser-check",
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
+        try:
+            return subprocess.Popen(
+                [
+                    browser,
+                    f"--app={page.as_uri()}",
+                    f"--user-data-dir={folder / 'profile'}",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except OSError:
+            return False
     return webbrowser.open(page.as_uri())
