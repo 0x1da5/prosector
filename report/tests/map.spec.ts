@@ -48,6 +48,16 @@ test('names from the file are text, never markup', async ({ page }) => {
   expect(await page.title()).toBe('')
 })
 
+test('a range past the end of the 64-bit space says so; an off-schema file offset still draws', async ({ page }) => {
+  const m = structuredClone(exampleModel)
+  m.regions = m.regions.map((r) =>
+    r.id === 'shdr:2' ? { ...r, mem: { addr: '0xfffffffffffff000', size: '0x2000' } } : r.id === 'shdr:1' ? { ...r, file: { offset: 4096.5, size: 512 } } : r,
+  )
+  await openMap(page, m)
+  await expect(band(page, 'shdr:2', 'mem')).toHaveAttribute('aria-label', /memory 0xfffffffffffff000–0x10000000000001000 \(past 2\^64\) \(8\.0 KiB\)/)
+  await expect(band(page, 'shdr:1', 'file')).toHaveAttribute('aria-label', /file 0x1000–0x1200/)
+})
+
 test('no horizontal overflow at 390, 1366 and 2560, light and dark', async ({ page }) => {
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme })

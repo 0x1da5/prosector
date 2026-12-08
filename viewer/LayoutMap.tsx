@@ -5,6 +5,7 @@ import {
   BAND_BUDGET,
   bandLabel,
   bandRegions,
+  fileExtent,
   fmtSize,
   hex,
   layoutBands,
@@ -124,14 +125,17 @@ const PATTERNED = new Set(['gap', 'slack', 'overlay', 'zero'])
 
 /** [start, end) of a region in one column; null when it has none there. */
 function extent(r: Region, column: Column): [bigint, bigint] | null {
-  if (column === 'file') return r.file ? [BigInt(r.file.offset), BigInt(r.file.offset + r.file.size)] : null
+  if (column === 'file') return fileExtent(r)
   const a = hex(r.mem?.addr)
   const s = hex(r.mem?.size)
   return a === null || s === null ? null : [a, a + s]
 }
 
+/** A span's [start, end) in hex. A crafted header's addr + size can pass the end of the 64-bit space: then it says so. */
+const hexSpan = (a: bigint, b: bigint): string => `${toHex(a)}–${toHex(b)}${b > 1n << 64n ? ' (past 2^64)' : ''}`
+
 const spanText = (column: Column, a: bigint, b: bigint): string =>
-  `${column === 'file' ? 'file' : 'memory'} ${toHex(a)}–${toHex(b)} (${fmtSize(b - a)})`
+  `${column === 'file' ? 'file' : 'memory'} ${hexSpan(a, b)} (${fmtSize(b - a)})`
 
 function rangeText(r: Region, column: Column): string {
   const e = extent(r, column)
@@ -592,7 +596,7 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
 
   const memSub = useMemo(() => {
     const b = bounds(model.regions, 'mem')
-    return b ? `${toHex(b[0])}–${toHex(b[1])}` : ''
+    return b ? hexSpan(b[0], b[1]) : ''
   }, [model])
 
   // legend shows the dashed outline only when a highlight was actually drawn (an id without a band is listed by the host)

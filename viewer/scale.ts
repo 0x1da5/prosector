@@ -142,6 +142,14 @@ type Item = { region: Region; start: bigint; end: bigint }
 
 /** A model integer (file offset/size) as a non-negative BigInt. */
 const big = (n: number): bigint => BigInt(Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0)
+
+/** [start, end) of a region's file bytes as BigInt, null when it has none. An offset or size that is not a
+ * non-negative integer (a hand-built model) is truncated, or read as 0, never thrown on. */
+export function fileExtent(r: Region): [bigint, bigint] | null {
+  if (!r.file) return null
+  const start = big(r.file.offset)
+  return [start, start + big(r.file.size)]
+}
 type Interval = [bigint, bigint]
 
 const isMinor = (r: Region): boolean =>
@@ -478,9 +486,9 @@ export function layoutBands(model: LayoutModel, heightPx: number, opts: LayoutOp
   const fileItems: Item[] = []
   const fileContent: Interval[] = []
   for (const r of model.regions) {
-    if (!r.file) continue
-    const start = big(r.file.offset)
-    const it = { region: r, start, end: start + big(r.file.size) }
+    const e = fileExtent(r)
+    if (!e) continue
+    const it = { region: r, start: e[0], end: e[1] }
     fileItems.push(it)
     if (r.kind !== 'gap' && r.kind !== 'page_slack' && r.kind !== 'overlay') fileContent.push([it.start, it.end])
   }
