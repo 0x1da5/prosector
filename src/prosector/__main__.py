@@ -63,6 +63,26 @@ def _write(lines: Iterable[str]) -> None:
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
+def _lines(text: str) -> int:
+    try:
+        n = int(text)
+    except ValueError:
+        n = -1
+    if n < 0:
+        raise argparse.ArgumentTypeError(f"must be a whole number, 0 or more, not {text!r}")
+    return n
+
+
+def _seconds(text: str) -> float:
+    try:
+        s = float(text)
+    except ValueError:
+        s = 0.0
+    if not (0 < s < float("inf")):  # also refuses nan
+        raise argparse.ArgumentTypeError(f"must be a number of seconds above 0, not {text!r}")
+    return s
+
+
 def _parser() -> argparse.ArgumentParser:
     import disassembler
     import format_inspector
@@ -83,12 +103,14 @@ def _parser() -> argparse.ArgumentParser:
     dp.add_argument("--json", action="store_true", help="print the disassembler/listing@1 model instead")
     dp.add_argument("--tsv", help="with --json: write the instruction listing here")
     dp.add_argument("--idx", help="with --json: write the listing index (JSON) here")
-    dp.add_argument("--time-budget", type=float, default=None, help="seconds the walk may take")
+    dp.add_argument("--time-budget", type=_seconds, default=None, help="seconds the walk may take (above 0)")
     rp = sub.add_parser("report", help="one self-contained HTML page: the layout map and the disassembly")
     rp.add_argument("path")
     rp.add_argument("-o", "--output", required=True, help="the HTML file to write")
-    rp.add_argument("--lines", type=int, default=None, help="instructions listed on the page (default 10,000)")
-    rp.add_argument("--time-budget", type=float, default=None, help="seconds the walk may take")
+    rp.add_argument(
+        "--lines", type=_lines, default=None, help="instructions listed on the page (0 or more, default 10,000)"
+    )
+    rp.add_argument("--time-budget", type=_seconds, default=None, help="seconds the walk may take (above 0)")
     return ap
 
 

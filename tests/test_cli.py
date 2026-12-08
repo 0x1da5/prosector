@@ -182,3 +182,19 @@ def test_an_unwritable_report_path_is_said_without_a_traceback(
         assert capsys.readouterr().err == f"prosector: cannot write {out}: {why}\n"
     assert main(["report", str(p), "-o", str(tmp_path / "." / p.name)]) == 2  # never over its own input
     assert "it is the input file" in capsys.readouterr().err and p.read_bytes()[:4] == b"\x7fELF"
+
+
+def test_meaningless_argument_values_are_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    p = str(elf(tmp_path))
+    for argv in (
+        ["report", p, "-o", "x.html", "--lines", "-5"],
+        ["report", p, "-o", "x.html", "--time-budget", "0"],
+        ["disasm", p, "--time-budget", "-1"],
+        ["disasm", "--json", p, "--time-budget", "nan"],
+        ["disasm", p, "--time-budget", "inf"],
+        ["report", p, "-o", "x.html", "--lines", "ten"],
+    ):
+        with pytest.raises(SystemExit) as e:
+            main(argv)
+        assert e.value.code == 2 and "must be" in capsys.readouterr().err
+    assert run(capsys, main, ["disasm", p, "--time-budget", "0.5"])[0] == 0
