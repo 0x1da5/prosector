@@ -289,7 +289,7 @@ def layout(data: bytes) -> dict[str, Any]:
         limits.append({"what": "segments", "shown": len(shown_segs), "total": ph_total})
 
     # sections
-    strtab = shdrs[strndx] if 0 <= strndx < len(shdrs) else None
+    strtab = shdrs[strndx] if 0 < strndx < len(shdrs) else None  # SHN_UNDEF (0): no name table
     if shdrs and strtab is None and strndx != 0:
         errs.add("e_shstrndx does not name a section")
     shown_secs: list[Shdr] = shdrs[:MAX_SECTION_REGIONS]

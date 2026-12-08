@@ -44,7 +44,8 @@ Facts only; judgments belong to the host.
 - `limits[]` (`{what, shown, total}`) reports anything capped. `errors[]` lists what the parser noticed while reading
   the headers, as plain facts: header fields that point outside the file (e_phoff, e_shoff, a segment's or section's
   file range), header tables cut off by the end of the file or with a too-small entry size, e_shstrndx naming no
-  section, an sh_name outside the name table and names cut at the length cap, a PT_PHDR whose p_vaddr disagrees with
+  section (0, SHN_UNDEF, means no name table: names are empty, not an error), e_phnum PN_XNUM with no usable
+  count in section header 0, an sh_name outside the name table and names cut at the length cap, a PT_PHDR whose p_vaddr disagrees with
   the derived table address, p_memsz smaller than p_filesz, memory ranges past the end of the address space or a
   mapping below address 0, and declared counts clamped to 2^53-1. The list is itself capped; the last entry then says
   how many more were not listed.

@@ -416,3 +416,24 @@ def test_head_slack_never_maps_below_zero() -> None:
     assert head["mem"] is None
     assert any("below address 0" in e for e in m["errors"])
     assert all(not r["mem"] or not r["mem"]["addr"].startswith("-") for r in m["regions"])
+
+
+def test_shstrndx_undef_means_no_names_and_no_errors() -> None:
+    sec = {"name_off": 1, "type": 1, "offset": 0x100, "size": 4}
+    m = layout(elfgen.build(sections=[sec], body=bytes(0x100), shstrndx=0))
+    assert [x["name"] for x in m["regions"] if x["kind"] == "section"] == ["", "", ""]
+    assert m["errors"] == []
+    # extended numbering: shdr[0].sh_size holds the count and sh_offset is 0; names were read from file offset 0
+    m = layout(elfgen.build(sections=[sec], body=bytes(0x100), shstrndx=0, e_shnum=0, null_size=3))
+    assert [x["name"] for x in m["regions"] if x["kind"] == "section"] == ["", "", ""]
+    assert m["errors"] == []
+
+
+def test_pn_xnum_without_a_usable_count_says_so() -> None:
+    b0 = elfgen.body_start(64, 1)
+    seg = {"type": 1, "flags": PF_RX, "offset": 0, "vaddr": 0x1000, "filesz": b0 + 8, "memsz": b0 + 8}
+    m = layout(elfgen.build(segments=[seg], body=bytes(8), e_phnum=0xFFFF, null_info=0, shstrtab=False))
+    assert not any(x["kind"] == "segment" for x in m["regions"])
+    assert any("PN_XNUM" in e and "sh_info is 0" in e for e in m["errors"])
+    m = layout(elfgen.build(segments=[seg], body=bytes(8), e_phnum=0xFFFF, shstrtab=False, null_section=False))
+    assert any("PN_XNUM" in e and "no section header 0" in e for e in m["errors"])
