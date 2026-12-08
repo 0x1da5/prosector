@@ -9,6 +9,7 @@ from collections.abc import Iterator
 import pytest
 
 from prosector.app import App
+from app_client import call
 
 MARK = {"X-Prosector": "1"}
 
@@ -19,18 +20,6 @@ def app() -> Iterator[App]:
     a.serve_in_thread()
     yield a
     a.shutdown()
-
-
-def call(
-    app: App, method: str, path: str, headers: dict[str, str] | None = None, body: bytes = b""
-) -> tuple[int, http.client.HTTPMessage, bytes]:
-    c = http.client.HTTPConnection("127.0.0.1", app.port, timeout=5)
-    try:
-        c.request(method, path, body=body or None, headers=headers or {})
-        r = c.getresponse()
-        return r.status, r.msg, r.read()
-    finally:
-        c.close()
 
 
 def hello(app: App, token: str | None = None) -> tuple[int, http.client.HTTPMessage, bytes]:
@@ -107,3 +96,17 @@ def test_route_names_are_not_methods(app: App, method: str) -> None:
     assert not 200 <= status < 300
     assert b"problem" not in body
     assert app.last_seen == before
+
+
+def test_a_client_that_went_away_is_quiet() -> None:
+    from prosector.app import Handler
+
+    class Gone:
+        close_connection = False
+
+        def _write(self, *a: object) -> None:
+            raise BrokenPipeError
+
+    g = Gone()
+    Handler._send(g, 200, b"x", "text/plain", "default-src 'none'")  # pyright: ignore[reportArgumentType]
+    assert g.close_connection

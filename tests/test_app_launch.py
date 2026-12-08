@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import signal
 import socket
 import stat
 import subprocess
@@ -19,6 +21,11 @@ from prosector import app as app_mod
 from prosector import launch
 from prosector.app import App
 from app_client import MARK, call, start_app
+
+
+@pytest.fixture(autouse=True)
+def graphical(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DISPLAY", ":0")
 
 
 def test_launch_page_private_and_holds_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -280,3 +287,124 @@ def test_explicit_app_without_browser_falls_back_to_default(
     out = capsys.readouterr()
     assert code == 0 and folders == ["default:firefox_firefox.desktop"]
     assert "no app-mode browser found" in out.err and "(opened in a window)" not in out.out
+
+
+def test_script_that_hands_over_to_a_snap_is_skipped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "bin").mkdir()
+    wrap = tmp_path / "bin" / "chromium-browser"
+    wrap.write_text('#!/bin/sh\nexec /snap/bin/chromium "$@"\n')
+    wrap.chmod(0o755)
+    real = tmp_path / "bin" / "google-chrome"
+    real.write_bytes(b"\x7fELF" + b"/snap/" * 10)  # a binary that merely mentions it is not a script
+    real.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    assert launch.find_app_browser() == str(real)
+    real.unlink()
+    assert launch.find_app_browser() is None
+
+
+def test_no_display_opens_nothing(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DISPLAY")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+
+    def boom(*a: Any, **k: Any) -> Any:
+        raise AssertionError("must not open anything")
+
+    monkeypatch.setattr(launch.webbrowser, "open", boom)
+    monkeypatch.setattr(launch, "open_window", boom)
+    code, _ = _run_main(["app"], monkeypatch)
+    out = capsys.readouterr()
+    assert code == 0 and "no graphical session" in out.err
+    assert out.out.startswith("prosector app: open ") and "launch.html" in out.out
+
+
+def test_browser_that_ends_at_once_falls_back(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    quick = tmp_path / "quick"
+    quick.write_text("#!/bin/sh\nexit 0\n")
+    quick.chmod(0o755)
+    opened: list[str] = []
+    monkeypatch.setattr(launch, "find_app_browser", lambda: str(quick))
+    monkeypatch.setattr(launch, "default_browser_desktop", lambda: "")
+    monkeypatch.setattr(launch.webbrowser, "open", lambda url: (opened.append(url), True)[1])
+    real = App.run_until_idle
+    waits: list[Any] = []
+
+    def run(self: App, proc: Any, *a: Any, **k: Any) -> bool:
+        waits.append(proc)
+        return real(self, proc, *a, **k) if proc is not None else False
+
+    monkeypatch.setattr(App, "run_until_idle", run)
+    assert cli.main(["app"]) == 0
+    assert "ended at once" in capsys.readouterr().err
+    assert len(opened) == 1 and opened[0].startswith("file://") and waits[1] is None
+
+
+def test_launch_folder_falls_back(tmp_path: Path) -> None:
+    (tmp_path / "snap" / "firefox").mkdir(parents=True)  # but no .../common
+    run = tmp_path / "run"
+    run.mkdir()
+    folder, page = launch.make_launch_page(
+        "default", "firefox_firefox.desktop", tmp_path, {"XDG_RUNTIME_DIR": str(run)}, 1, "t"
+    )
+    assert folder.parent == run and page.exists()
+
+
+def test_no_launch_page_exits_2(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    def full(*a: Any) -> Any:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(launch, "make_launch_page", full)
+    assert cli.main(["app", "--no-browser"]) == 2
+    assert capsys.readouterr().err.startswith("prosector: cannot write the launch page")
+
+
+def test_sigterm_cleans_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    folders: list[Path] = []
+    orig = launch.make_launch_page
+
+    def spy(*a: Any) -> Any:
+        r = orig(*a)
+        folders.append(r[0])
+        return r
+
+    monkeypatch.setattr(launch, "make_launch_page", spy)
+
+    def stop(self: App, *a: Any, **k: Any) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(1)  # the handler raises here
+
+    monkeypatch.setattr(App, "run_until_idle", stop)
+    before = signal.getsignal(signal.SIGTERM)
+    assert cli.main(["app", "--no-browser"]) == 0
+    assert not folders[0].exists() and signal.getsignal(signal.SIGTERM) is before
+
+
+def test_second_ctrl_c_still_removes_the_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    folders: list[Path] = []
+    killed: list[bool] = []
+
+    class Stubborn:
+        def poll(self) -> None:
+            return None
+
+        def terminate(self) -> None:
+            pass
+
+        def wait(self, t: float | None = None) -> None:
+            raise KeyboardInterrupt
+
+        def kill(self) -> None:
+            killed.append(True)
+
+    monkeypatch.setattr(launch, "find_app_browser", lambda: "chromium")
+    monkeypatch.setattr(launch, "open_window", lambda page, browser, folder: (folders.append(folder), Stubborn())[1])
+    monkeypatch.setattr(subprocess, "Popen", Stubborn)  # so the isinstance check accepts it
+
+    def stop(self: App, *a: Any, **k: Any) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(App, "run_until_idle", stop)
+    assert cli.main(["app"]) == 0
+    assert killed and not folders[0].exists()

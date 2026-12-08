@@ -12,7 +12,6 @@ import hmac
 import json
 import re
 import secrets
-import subprocess
 import sys
 import threading
 import time
@@ -20,12 +19,15 @@ import urllib.parse
 from collections import OrderedDict
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from format_inspector import shown
 
 from .app_pages import ID_RE, home_page, wrapper_page
 from .report import BundleMissing, bundle_problem, report
+
+if TYPE_CHECKING:
+    import subprocess
 
 MAX_UPLOAD = 512 * 1024 * 1024
 MAX_PAGES = 8  # report pages held, newest kept
@@ -86,25 +88,22 @@ class App:
             self.on_hello()
         return True
 
-    @property
-    def said_hello(self) -> bool:
-        return self._spent
-
-    def run_until_idle(self, proc: subprocess.Popen[bytes] | None, idle_s: float = 150, grace_s: float = 120) -> None:
+    def run_until_idle(self, proc: subprocess.Popen[bytes] | None, idle_s: float = 150, grace_s: float = 120) -> bool:
         """Return when the window's process has exited, when no authorised request came for `idle_s` after the
-        first hello, or when no hello came within `grace_s`. Never while an upload is being handled."""
+        first hello, or when no hello came within `grace_s`. Never while an upload is being handled.
+        True when the window's process exited before any hello (it never showed the page)."""
         started = time.monotonic()
         while True:
             time.sleep(0.05)
-            if proc is not None and proc.poll() is not None:
-                return
             with self.lock:
+                spent = self._spent
+                if proc is not None and proc.poll() is not None:
+                    return not spent
                 if self.busy > 0:
                     continue
-                spent = self._spent
             now = time.monotonic()
             if (spent and now - self.last_seen >= idle_s) or (not spent and now - started >= grace_s):
-                return
+                return False
 
     def add_page(self, name: str, page: str) -> str:
         pid = secrets.token_urlsafe(9)
@@ -154,6 +153,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.app
 
     def _send(self, status: int, body: bytes, ctype: str, csp: str, extra: dict[str, str] | None = None) -> None:
+        try:
+            self._write(status, body, ctype, csp, extra)
+        except OSError:  # the window went away mid-response
+            self.close_connection = True
+
+    def _write(self, status: int, body: bytes, ctype: str, csp: str, extra: dict[str, str] | None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -166,8 +171,7 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(body)
+        self.wfile.write(body)
 
     def _text(self, status: int, text: str) -> None:
         self._send(status, text.encode(), "text/plain; charset=utf-8", CSP_NONE)
@@ -220,7 +224,11 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 <= n <= HELLO_MAX:
             self._text(403, FORBIDDEN)
             return
-        token = self.rfile.read(n).decode("utf-8", "replace")
+        try:
+            token = self.rfile.read(n).decode("utf-8", "replace")
+        except OSError:  # the window went away
+            self.close_connection = True
+            return
         if not self.app.spend(token):
             self._text(403, FORBIDDEN)
             return

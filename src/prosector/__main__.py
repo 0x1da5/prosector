@@ -9,8 +9,10 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from collections.abc import Iterable
 
@@ -22,6 +24,13 @@ from format_inspector import layout, read_file, shown
 from . import __version__
 from .report import bundle_problem
 from .text import disasm_text, layout_text
+
+_STOPS = tuple(getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n))
+
+
+def _interrupt(signum: int, frame: object) -> None:
+    raise KeyboardInterrupt  # SIGTERM and SIGHUP end the app like Ctrl-C: the window and the private folder go too
+
 
 NEVER_RUN = "It reads the file's bytes; it never runs, loads or emulates them."
 
@@ -129,21 +138,36 @@ def _app(args: argparse.Namespace) -> int:
         return 2
     folder: Path | None = None
     proc: subprocess.Popen[bytes] | None = None
+    env = os.environ
+    old = (
+        {n: signal.signal(n, _interrupt) for n in _STOPS}
+        if threading.current_thread() is threading.main_thread()
+        else {}
+    )
     try:
         problem = bundle_problem()
         if problem:
             print(f"prosector: {problem}", file=sys.stderr)
-        browser = None if args.browser == "default" else launch.find_app_browser()
-        if args.browser == "app" and not browser and not args.no_browser:
+        show = not args.no_browser and launch.has_display(env)
+        if not args.no_browser and not show:
+            print(
+                "prosector: no graphical session (DISPLAY and WAYLAND_DISPLAY are unset); not opening a window",
+                file=sys.stderr,
+            )
+        browser = launch.find_app_browser() if show and args.browser != "default" else None
+        if args.browser == "app" and not browser and show:
             print("prosector: no app-mode browser found; using the default browser", file=sys.stderr)
         kind = "app" if browser else "default"
-        answer = launch.default_browser_desktop() if kind == "default" and not args.no_browser else ""
-        folder = launch.private_dir(launch.folder_choice(kind, answer, Path.home(), os.environ))
-        page = launch.write_launch_page(folder, app.port, app.launch_token)
+        answer = launch.default_browser_desktop() if kind == "default" and show else ""
+        try:
+            folder, page = launch.make_launch_page(kind, answer, Path.home(), env, app.port, app.launch_token)
+        except OSError as e:
+            _fail("write", "the launch page", e.strerror or str(e))
+            return 2
         app.on_hello = lambda: page.unlink(missing_ok=True)
         app.serve_in_thread()
         opened: subprocess.Popen[bytes] | bool = False
-        if not args.no_browser:
+        if show:
             opened = launch.open_window(page, browser, folder)
             if not opened:
                 print("prosector: no browser could be opened", file=sys.stderr)
@@ -152,20 +176,40 @@ def _app(args: argparse.Namespace) -> int:
             print(f"prosector app: http://127.0.0.1:{app.port}/ (opened in a window)", flush=True)
         else:
             print(f"prosector app: open {page} (readable only by you)", flush=True)
-        app.run_until_idle(proc)
+        if app.run_until_idle(proc):  # the window's process ended before it showed the page
+            print("prosector: the app-mode browser ended at once; using the default browser", file=sys.stderr)
+            proc = None
+            answer = launch.default_browser_desktop()
+            shutil.rmtree(folder, ignore_errors=True)
+            folder = None
+            try:
+                folder, page = launch.make_launch_page("default", answer, Path.home(), env, app.port, app.launch_token)
+            except OSError as e:
+                _fail("write", "the launch page", e.strerror or str(e))
+                return 2
+            if not launch.open_window(page, None, folder):
+                print("prosector: no browser could be opened", file=sys.stderr)
+                print(f"prosector app: open {page} (readable only by you)", flush=True)
+            app.run_until_idle(None)
     except KeyboardInterrupt:
         pass
     finally:
-        if proc is not None and proc.poll() is None:  # its own session: Ctrl-C never reaches it
-            proc.terminate()
-            try:
-                proc.wait(5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-        app.shutdown()
-        if folder is not None:
-            shutil.rmtree(folder, ignore_errors=True)
+        try:
+            if proc is not None and proc.poll() is None:  # its own session: Ctrl-C never reaches it
+                proc.terminate()
+                try:
+                    proc.wait(5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+        except KeyboardInterrupt:  # a second Ctrl-C: stop waiting, still clean up
+            proc.kill()  # pyright: ignore[reportOptionalMemberAccess]
+        finally:
+            app.shutdown()
+            if folder is not None:
+                shutil.rmtree(folder, ignore_errors=True)
+            for n, h in old.items():
+                signal.signal(n, h)
     return 0
 
 

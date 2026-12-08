@@ -47,9 +47,49 @@ def write_launch_page(folder: Path, port: int, token: str) -> Path:
     return page
 
 
+def make_launch_page(
+    kind: Literal["app", "default"], xdg_answer: str, home: Path, env: Mapping[str, str], port: int, token: str
+) -> tuple[Path, Path]:
+    """(private folder, launch page). The chosen folder may be missing or full: then the runtime folder, then the
+    temporary folder. Raises OSError when none works."""
+    first = folder_choice(kind, xdg_answer, home, env)
+    tried: list[Path] = []
+    last: OSError | None = None
+    for base in (
+        first,
+        Path(env["XDG_RUNTIME_DIR"]) if env.get("XDG_RUNTIME_DIR") else None,
+        Path(tempfile.gettempdir()),
+    ):
+        if base is None or base in tried:
+            continue
+        tried.append(base)
+        folder = None
+        try:
+            folder = private_dir(base)
+            return folder, write_launch_page(folder, port, token)
+        except OSError as e:
+            last = e
+            if folder is not None:
+                shutil.rmtree(folder, ignore_errors=True)
+    raise last or OSError("no folder for the launch page")
+
+
+def has_display(env: Mapping[str, str]) -> bool:
+    """Whether a graphical session is named: without one a browser would be a text browser, or nothing."""
+    return bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
+
+
 def _snap(found: str) -> bool:
+    """A snap browser, or a small script that hands over to one (read as bytes, never run)."""
     real = os.path.realpath(found)
-    return found.startswith(SNAP_PREFIX) or real.startswith(SNAP_PREFIX) or os.path.basename(real) == "snap"
+    if found.startswith(SNAP_PREFIX) or real.startswith(SNAP_PREFIX) or os.path.basename(real) == "snap":
+        return True
+    try:
+        with open(real, "rb") as fh:
+            head = fh.read(4096)
+    except OSError:
+        return False
+    return head.startswith(b"#!") and SNAP_PREFIX.encode() in head
 
 
 def find_app_browser() -> str | None:
