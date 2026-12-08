@@ -210,3 +210,13 @@ def test_the_listing_is_read_line_by_line() -> None:
     assert list(tsv_lines(b"a\n\nb")) == ["a", "b"] and list(tsv_lines(b"")) == []
     lines = tsv_lines(b"x\n" + b"\xff" * 10)
     assert next(lines) == "x" and next(lines) == "�" * 10
+
+
+def test_why_nothing_was_walked_is_said_when_the_machine_is_known(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    p = elf(tmp_path, exec_segment=False)
+    rc, out = run(capsys, main, ["disasm", str(p)])
+    assert rc == 0 and words(out)[1:3] == ["arch x86 (64 little)", "reason no executable mapped bytes"]
+    rc, out = run(capsys, main, ["disasm", str(elf(tmp_path, "b.elf"))])
+    assert "reason" not in out

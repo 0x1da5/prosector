@@ -51,6 +51,8 @@ prosector report a.out -o a.html           # one HTML page: the layout map and t
 
 - `--json` hands over to the tool's own CLI, so the JSON is byte for byte what `python -m format_inspector layout` or
   `python -m disassembler listing` prints. The same bytes and tool version always give the same output.
+- The walk covers only bytes a loader would map executable (a PT_LOAD with the X flag). A relocatable file (ET_REL:
+  `.o`, `.ko`) has no loader mappings, so nothing in it is walked; `disasm` gives the reason.
 - The text output is for people and may change between releases; the JSON is the contract (`CONTRACT.md`).
 - Every string read from the file (a section name, a symbol, the file name) is shown as text: control, bidi and other
   invisible characters are written as `\x..` / `\u....` escapes, so a name cannot drive your terminal or reorder

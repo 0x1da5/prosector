@@ -62,19 +62,24 @@ def layout_facts(model: Model) -> Facts:
 
 
 def disasm_facts(model: Model) -> Facts:
-    """What the walk covered: architecture, walk roots by kind, instructions and bytes, structure, schema."""
+    """What the walk covered: architecture (and the reason when nothing was walked), walk roots by kind, instructions
+    and bytes, structure, schema."""
     tool: dict[str, Any] = model.get("tool") or {}
     roots: list[dict[str, Any]] = model.get("roots") or []
     kinds: dict[str, int] = {}
     for r in roots:
         kinds[str(r["kind"])] = kinds.get(str(r["kind"]), 0) + 1
     by_kind = ", ".join(f"{k} {_n(v)}" for k, v in sorted(kinds.items()))
+    reason: Facts = []
     if model.get("arch") is None:
         arch = f"none: {shown(model.get('reason') or 'not walked')}"
     else:
         arch = f"{shown(model['arch'])} ({shown(model.get('mode') or '')})"
+        if model.get("reason"):  # a known machine, but nothing to walk (e.g. no executable loader mapping)
+            reason = [("reason", shown(model["reason"]))]
     return [
         ("arch", arch),
+        *reason,
         ("walk roots", f"{_n(sum(kinds.values()))}" + (f" ({by_kind})" if by_kind else "")),
         (
             "instructions",
