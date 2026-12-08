@@ -3,6 +3,49 @@
 One version for the whole repository (the Python packages format-inspector, disassembler and prosector, and the
 viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 
+## Unreleased
+Schemas unchanged (`@1`). Some `@1` outputs change where a fact was wrong (`CONTRACT.md`: a fix that makes a fact true
+is not breaking): Thumb listings, section names under `e_shstrndx` 0, new `errors[]`/`limits[]` entries, `reason`.
+
+### Fixed
+- disassembler: crafted overlapping executable LOADs no longer take minutes before the walk starts (the executable
+  space is built in O(n log n); same spans).
+- disassembler: a Thumb IT block split across two decode chunks lost its condition (`bxeq lr` listed as `bx lr`, the
+  path ended early); a chunk now never ends inside an IT block.
+- disassembler: on ARM the `.text`/`.init`/`.fini`/`.plt` section root was always walked as ARM and hid a Thumb symbol
+  or entry at the same address; it now takes the mode of the first other root there.
+- disassembler: an empty symbol table is no longer reported as cut off; `reason` for a file the layout does not read as
+  ELF is the layout's own error; a `sections` limit of the layout is repeated in the listing's `limits[]`.
+- format-inspector: `e_shstrndx` 0 gives empty section names and no error (names were read through section header 0);
+  `e_phnum` PN_XNUM with no usable count is said in `errors[]`.
+- All three commands read only regular files (a FIFO, device such as `/dev/zero`, or directory exits 2 before any
+  read); file names in error messages are escaped; an unwritable `-o`, `--tsv` or `--idx` (or `-o` naming the input)
+  says so and exits 2 instead of a traceback.
+- prosector: `--lines` below 0 and a `--time-budget` that is not a finite number above 0 are refused; `disasm` text and
+  the report give the reason nothing was walked also when the machine is known (relocatable files); the listings mark
+  the entry point with an `<entry>` line; singular counts and clearer limit lines.
+- viewer: no update loop when a host passes an inline `onKey`; a column whose spans no longer fit to scale says "not to
+  scale"; band labels are clipped to their band and cut by code point; underscores show; a memory end past 2^64 is
+  printed as such; a non-integer file offset in a hand-built model no longer blanks the map; the screen-reader label
+  names the host's inferences instead of counting "anomalies"; a model without loader mappings is headed "Section
+  addresses (no loader mappings)".
+
+### Changed
+- prosector: the listing is read line by line, so `report` no longer holds every line when it shows 10,000; the page's
+  policy drops `img-src data:`, and a bundle holding `<!--` is refused like one holding `</script`.
+- viewer: the readout sticks to the bottom of the window while a tall map is in view; it is no longer a live region (a
+  short status line announces picks); the picked band carries `aria-current` instead of `aria-pressed`; `--lm-perm-r`
+  defaults to teal (light `#0d9488`, dark `#2dd4bf`) so data and code bands differ; `highlights` defaults to a shared
+  empty list.
+- READMEs: the every-instruction-a-block model is about 14 MB; `from.kind` `fallthrough` is reserved; the time budget
+  covers only the walk; relocatable files are not walked; how an ARM section root picks its mode; a wheel built without
+  `npm run build` lacks the report's script.
+
+### Added
+- viewer: `fileExtent(region)` from `./scale`, optional `toScale` on `BandLayout`, `LayoutMapProps` exported.
+- A browser test that opens a page written by `prosector report` and fails on any policy violation, page error or
+  request (CI's viewer job sets up uv for it).
+
 ## 0.1.0 (2026-12-07)
 First release.
 - **format-inspector 0.1.0**, schema `format-inspector/layout@1`: the layout of an ELF file (32/64-bit, little and big
