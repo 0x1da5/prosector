@@ -58,6 +58,26 @@ test('a range past the end of the 64-bit space says so; an off-schema file offse
   await expect(band(page, 'shdr:1', 'file')).toHaveAttribute('aria-label', /file 0x1000–0x1200/)
 })
 
+test('labels stay inside their band and never split a surrogate pair', async ({ page }) => {
+  const m = structuredClone(exampleModel)
+  const wide = '漢字'.repeat(80)
+  const astral = '\u{1F600}'.repeat(80)
+  m.regions = m.regions.map((r) => (r.id === 'shdr:1' ? { ...r, name: wide } : r.id === 'shdr:2' ? { ...r, name: astral } : r))
+  await openMap(page, m)
+  for (const id of ['shdr:1', 'shdr:2']) {
+    const g = band(page, id)
+    // the label's viewport (a nested svg, which clips what overflows it) lies within the band's rectangle
+    const box = (sel: string) => g.locator(sel).first().evaluate((e) => ['x', 'width'].map((a) => Number(e.getAttribute(a))))
+    const [[cx, cw], [rx, rw]] = await Promise.all([box('svg'), box('rect.lm-band')])
+    expect(cx).toBeGreaterThanOrEqual(rx - 1)
+    expect(cx + cw).toBeLessThanOrEqual(rx + rw + 1)
+    expect(await g.locator('svg').first().evaluate((e) => getComputedStyle(e).overflow)).toBe('hidden')
+    const label = (await g.locator('text').first().textContent()) ?? ''
+    expect(label.endsWith('…')).toBe(true)
+    expect(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(label)).toBe(false)
+  }
+})
+
 test('no horizontal overflow at 390, 1366 and 2560, light and dark', async ({ page }) => {
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme })

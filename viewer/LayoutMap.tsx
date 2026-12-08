@@ -89,10 +89,13 @@ const LINK_PATHS = 256 // above this many LOAD connectors, the unselected ones a
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 
+/** `text` cut to `width` px (an estimate: wide glyphs take more, so band labels are also clipped to their band). */
 function fit(text: string, width: number): string {
   const n = Math.floor((width - 8) / CHAR_W)
   if (n <= 0) return ''
-  return text.length <= n ? text : n <= 1 ? '' : text.slice(0, n - 1) + '…'
+  if (text.length <= n) return text
+  const cps = Array.from(text) // by code point: a surrogate pair is never split
+  return cps.length <= n ? text : n <= 1 ? '' : cps.slice(0, n - 1).join('') + '…'
 }
 
 /** Visual role of a region; each role also differs by text, outline or pattern, never colour alone. */
@@ -300,8 +303,8 @@ const BandView = memo(function BandView({ b, column, x, w, hl, sel, ctx }: BandP
     if (!narrow && room > lines.length) lines = [`+${folded.length} overlapping`, ...lines]
     else lines = [`+${folded.length} ${lines[0] ?? ''}`.trim(), ...lines.slice(1)]
   }
-  const textX = x + 4
-  const textY0 = h < LINE * 2 ? y + h / 2 + 4 : y + 12
+  // label baselines inside the band, high enough that an underscore clears the band's lower edge
+  const textY0 = h < LINE * 2 ? h / 2 + 3 : 11
   const dim = rl === 'noload' || PATTERNED.has(rl)
 
   return (
@@ -334,19 +337,24 @@ const BandView = memo(function BandView({ b, column, x, w, hl, sel, ctx }: BandP
           )}
         </>
       )}
-      {lines.slice(0, room).flatMap((t, i) => {
-        const s = fit(t, w)
-        if (!s) return []
-        const tx = textX
-        const ty = textY0 + i * LINE
-        const text = (
-          <text key={`t${i}`} x={tx} y={ty} className={`lm-t${dim ? ' dim' : ''}`}>
-            {s}
-          </text>
-        )
-        // patterned bands get a plain backing so the label stays readable
-        return PATTERNED.has(rl) ? [<rect key={`b${i}`} x={tx - 2} y={ty - 10} width={s.length * CHAR_W + 4} height={13} className="lm-tbg" />, text] : [text]
-      })}
+      {room > 0 && (
+        // the labels, clipped to the band: a name of wide glyphs never paints over another band
+        <svg x={x} y={y} width={Math.max(0, w)} height={h} overflow="hidden">
+          {lines.slice(0, room).flatMap((t, i) => {
+            const s = fit(t, w)
+            if (!s) return []
+            const ty = textY0 + i * LINE
+            const text = (
+              <text key={`t${i}`} x={4} y={ty} className={`lm-t${dim ? ' dim' : ''}`}>
+                {s}
+              </text>
+            )
+            // patterned bands get a plain backing so the label stays readable
+            const tw = Array.from(s).length * CHAR_W + 4
+            return PATTERNED.has(rl) ? [<rect key={`b${i}`} x={2} y={ty - 10} width={tw} height={13} className="lm-tbg" />, text] : [text]
+          })}
+        </svg>
+      )}
       {hl.length > 0 && (
         <rect x={x + 1.5} y={y + 1} width={Math.max(0, w - 3)} height={Math.max(1, h - 2)} className="lm-hl" />
       )}
