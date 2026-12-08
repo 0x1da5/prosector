@@ -8,6 +8,7 @@ import pytest
 from elfbuild import CODE_OFF, Spec, Sym, build, va
 
 from disassembler import Caps, disassemble
+from disassembler._model import hexint
 
 # x86-64, offsets from CODE_OFF:
 #  +00 call +20 · +05 test eax,eax · +07 je +0e · +09 jmp +30 · +0e jmp rax (indirect)
@@ -264,9 +265,6 @@ def test_init_array_slots_read_are_capped() -> None:
     assert any(x["what"] == "array_slots" for x in m["limits"])
 
 
-# --- fix round 2 -------------------------------------------------------------------------------------------------
-
-
 def _space_model(maps: list[tuple[int, int, int]]) -> dict[str, object]:
     """A layout model with one R-X LOAD per (file offset, vaddr, size)."""
     return {
@@ -361,3 +359,8 @@ def test_sections_past_the_layout_cap_are_a_listing_limit() -> None:
     assert m["instructions"] == 1
     assert {"what": "sections", "shown": 7000, "total": nsec} in m["limits"]
     assert not any(x["what"] == "sections" for x in disassemble(build(x86_spec())).model["limits"])
+
+
+def test_layout_numbers_are_ints_or_lowercase_0x_hex() -> None:
+    assert [hexint(v) for v in (16, "0x10", "0xff")] == [16, 16, 255]
+    assert [hexint(v) for v in ("10", "-0x10", "+0x10", " 0x10", "0x1_0", "0X10", "0x", None, 1.5)] == [None] * 9

@@ -96,11 +96,10 @@ def disassemble(data: bytes, model: dict[str, Any] | None = None, caps: walk.Cap
     limits: list[dict[str, Any]] = []
     lm_limits = lm.get("limits")
     for x in cast("list[Any]", lm_limits) if isinstance(lm_limits, list) else []:
+        d = cast("dict[str, Any]", x) if isinstance(x, dict) else {}
         # sections past the layout's cap were not read for roots either
-        if isinstance(x, dict) and cast("dict[str, Any]", x).get("what") == "sections":
-            d = cast("dict[str, Any]", x)
-            if isinstance(d.get("shown"), int) and isinstance(d.get("total"), int):
-                limits.append({"what": "sections", "shown": d["shown"], "total": d["total"]})
+        if d.get("what") == "sections" and isinstance(d.get("shown"), int) and isinstance(d.get("total"), int):
+            limits.append({"what": "sections", "shown": d["shown"], "total": d["total"]})
     if found.symbols_read < found.symbols_total:
         limits.append({"what": "symbols", "shown": found.symbols_read, "total": found.symbols_total})
     if found.slots_read < found.slots_total:

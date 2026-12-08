@@ -18,7 +18,8 @@ class Span:
 
 def _claim(claimed: list[tuple[int, int]], a: int, b: int) -> list[tuple[int, int]]:
     """The parts of [a, b) not yet in `claimed`; then adds [a, b) to it. Only the ranges [a, b) touches are visited,
-    and they merge into one, so n mappings cost O(n log n) in all, whatever their overlaps."""
+    and they merge into one, so n mappings cost O(n log n) comparisons in all, whatever their overlaps (each insert
+    still shifts the list's tail, in C)."""
     lo = bisect.bisect_right(claimed, a, key=lambda r: r[0]) - 1
     if lo < 0 or claimed[lo][1] < a:
         lo += 1

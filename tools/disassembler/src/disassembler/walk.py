@@ -23,6 +23,8 @@ CHUNK_MIN = 64  # bytes handed to Capstone for a new path; doubled while the pat
 CHUNK_MAX = 4096
 CLOCK_EVERY = 1024  # instructions between looks at the clock
 IT_BLOCK = 16  # bytes a Thumb IT instruction can govern (four 32-bit instructions)
+# a chunk cut before an IT block starts again at the IT; that chunk must then hold the IT (2) and its block
+assert CHUNK_MIN >= IT_BLOCK + 2
 
 FREE, START, INSIDE = 0, 1, 2
 
