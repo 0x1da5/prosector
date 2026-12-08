@@ -37,15 +37,16 @@ def _bundle() -> tuple[str, str]:
         raise BundleMissing(
             "the report's viewer script is not built: run `npm ci && npm run build` at the repository root"
         ) from e
-    if "</script" in js.lower() or "</style" in css.lower():  # would end the inline element early
-        raise BundleMissing("the built viewer script holds a closing tag; it cannot be inlined")
+    # `</script` would end the inline element early; `<!--` (then `<script`) would keep the real end from ending it
+    if "</script" in js.lower() or "<!--" in js or "</style" in css.lower():
+        raise BundleMissing("the built viewer script holds a closing tag or `<!--`; it cannot be inlined")
     return js, css
 
 
 def _json_text(obj: Any) -> str:
     """JSON that stays text inside a script element: no `<`, `>` or `&` (so no `</script>` or `<!--`)."""
     s = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    for ch, esc in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"), (" ", "\\u2028"), (" ", "\\u2029")):
+    for ch, esc in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"), ("\u2028", "\\u2028"), ("\u2029", "\\u2029")):
         s = s.replace(ch, esc)
     return s
 
@@ -113,7 +114,7 @@ def report(data: bytes, name: str, lines: int | None = None, time_s: float | Non
     cap = LINES if lines is None else max(0, lines)
     name = shown(name)
     title = f"prosector · {name}"
-    csp = f"default-src 'none'; script-src {_hash(js)}; style-src {_hash(css)}; img-src data:; base-uri 'none'; form-action 'none'"
+    csp = f"default-src 'none'; script-src {_hash(js)}; style-src {_hash(css)}; base-uri 'none'; form-action 'none'"
     sub = f"{len(data):,} bytes · sha256 {hashlib.sha256(data).hexdigest()} · read, never run · prosector {__version__}"
     return f"""<!DOCTYPE html>
 <html lang="en">
