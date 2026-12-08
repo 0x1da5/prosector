@@ -408,3 +408,10 @@ def test_second_ctrl_c_still_removes_the_folder(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(App, "run_until_idle", stop)
     assert cli.main(["app"]) == 0
     assert killed and not folders[0].exists()
+
+
+def test_display_is_named_only_on_x11_and_wayland_systems() -> None:
+    assert not launch.has_display({}, platform="linux")
+    assert launch.has_display({"WAYLAND_DISPLAY": "wayland-0"}, platform="linux")
+    assert launch.has_display({}, platform="darwin")
+    assert launch.has_display({}, platform="win32")

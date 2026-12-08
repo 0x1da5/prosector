@@ -8,6 +8,7 @@ import html
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import webbrowser
 from collections.abc import Mapping
@@ -74,8 +75,12 @@ def make_launch_page(
     raise last or OSError("no folder for the launch page")
 
 
-def has_display(env: Mapping[str, str]) -> bool:
-    """Whether a graphical session is named: without one a browser would be a text browser, or nothing."""
+def has_display(env: Mapping[str, str], platform: str = sys.platform) -> bool:
+    """Whether a graphical session is named: without one a browser would be a text browser, or nothing.
+
+    Only X11/Wayland systems name their session in the environment; macOS and Windows always have one."""
+    if platform in ("darwin", "win32"):
+        return True
     return bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
 
 
