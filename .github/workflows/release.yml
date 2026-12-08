@@ -1,0 +1,45 @@
+name: Release
+
+# A pushed `v*` tag builds the viewer bundle and the three wheels (the `wheel` job of ci.yml) and attaches them to that
+# tag's GitHub release. This is the only job with a write token; every other workflow job is read-only.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.7"
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "20"
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: npm ci
+      - run: npm run build
+      - run: uv sync --locked
+      - run: uv run --no-sync pytest -q tests/test_report.py # the page test that needs the bundle
+      - run: scripts/check-wheel.sh "$RUNNER_TEMP/cw" # builds the three wheels into dist/ and runs them
+      - name: Attach the wheels to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.whl --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.whl --verify-tag --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md"
+          fi

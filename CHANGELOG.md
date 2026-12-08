@@ -7,6 +7,12 @@ viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 Schemas unchanged (`@1`). Some `@1` outputs change where a fact was wrong (`CONTRACT.md`: a fix that makes a fact true
 is not breaking): Thumb listings, section names under `e_shstrndx` 0, new `errors[]`/`limits[]` entries, `reason`.
 
+### Added
+- `prosector app`: a local server on 127.0.0.1 and a browser window; drop a file, get its report page. Launch token and
+  session secret, `Host`/`Origin` checks, size and count caps, nothing written to disk, stops when idle.
+- `prosector desktop-install` (`--uninstall`): a menu entry and icon in the user's own folders (Linux).
+- Release wheels: a `v*` tag attaches the three wheels to its GitHub release (`.github/workflows/release.yml`).
+
 ### Fixed
 - disassembler: crafted overlapping executable LOADs no longer take minutes before the walk starts (the executable
   space is built in O(n log n); same spans).

@@ -13,18 +13,38 @@ is meant for files you do not trust. A broken or crafted header becomes an entry
 |---|---|---|
 | format-inspector | `tools/format-inspector/` | the layout: regions, loader mappings, entry, page slack, gaps, overlay; schema `format-inspector/layout@1`. Standard library only |
 | disassembler | `tools/disassembler/` | the code a deterministic walk reaches ([Capstone](https://www.capstone-engine.org/) 5.0.9), and the executable bytes it never reached; schema `disassembler/listing@1` |
-| the command | `src/prosector/` | `prosector inspect`, `disasm`, `report` over both tools |
+| the command | `src/prosector/` | `prosector inspect`, `disasm`, `report` over both tools; `app` and `desktop-install`, a window and a menu icon for `report` |
 | viewer | `viewer/` | the layout map, a React component for `format-inspector/layout@1` |
 | report page | `report/` | the script `prosector report` inlines: the viewer mounted on the page's model |
 
 ## Install
-Not on PyPI yet. From a checkout (Python 3.12+, [uv](https://docs.astral.sh/uv/); Node 20+ for the report page):
+Not on PyPI yet. Python 3.12+ and [uv](https://docs.astral.sh/uv/).
+
+### From a release
+Each `v*` tag's [GitHub release](https://github.com/0x1da5/prosector/releases) carries the three wheels (the page's
+script is inside). Put the release's version in `V` (releases made before the wheels were attached have none), and
+install all three together:
+
+```
+V=<version>
+B=https://github.com/0x1da5/prosector/releases/download/v$V
+uv tool install $B/prosector-$V-py3-none-any.whl \
+  --with $B/format_inspector-$V-py3-none-any.whl \
+  --with $B/disassembler-$V-py3-none-any.whl
+prosector desktop-install        # optional: a menu entry and icon for `prosector app`, in your own folders
+```
+
+No Node is needed. `uv tool install` puts `prosector` in uv's tool bin folder (`uv tool update-shell` adds it to
+your `PATH`).
+
+### From a checkout
+Node 20+ is also needed, for the report page:
 
 ```
 git clone https://github.com/0x1da5/prosector && cd prosector
 git checkout v0.1.0
 uv sync --locked                 # the tools, the command and the dev tools, from uv.lock
-npm ci && npm run build          # only for `prosector report`: builds the page's script into the package
+npm ci && npm run build          # only for `prosector report` and `app`: builds the page's script into the package
 uv run prosector --help
 ```
 
@@ -67,6 +87,29 @@ One file with everything inline. It loads nothing: its Content-Security-Policy a
 script, by hash. Names from the file are escaped in the HTML, carried as JSON text to the map and written by React as
 text nodes. The listing on the page stops at `--lines` instructions and says so; `prosector disasm` prints all of it.
 The same input gives the same page (no timestamp).
+
+### The app
+`prosector app` opens a window for files you drop on it, so a terminal is not needed per file. `prosector
+desktop-install` (Linux, freedesktop) writes a menu entry and icon into your own `~/.local/share` folders; `--uninstall`
+removes them. Neither needs root.
+
+```
+prosector app                 # opens the window; Ctrl+C stops it
+prosector app --help          # --port, --no-browser, --browser {auto,app,default}, --lines, --time-budget
+```
+
+- **Window:** with a Chromium-family browser installed you get an app window (no tabs, no address bar) with its own
+  temporary profile; otherwise your default browser opens a tab.
+- **The address shows no secret.** The server listens on 127.0.0.1 only, on a random port. A one-time launch token
+  sits in a private launch page (mode 0600, in a 0700 folder) and in the URL fragment, never in a command line or
+  on stdout; it is traded once for a session secret that stays in the page's `sessionStorage`.
+- **The report** is the page `prosector report` writes (same bytes for the same file), shown in a sandboxed frame.
+  There is no second renderer.
+- **Problems** show in the window: a file over 512 MiB, a bundle that is not built, a file that is not a regular
+  file.
+- **Closing** the window stops the server (within about 150 s when it was a browser tab). Nothing is written to disk:
+  a file lives in memory while its page is kept (the last 8 pages, at most 256 MiB), and a second start is its own
+  instance.
 
 ## The models
 Each model names itself in its `schema` field; the files are JSON Schema.
@@ -114,7 +157,8 @@ own light or dark palette (`tools/format-inspector/README.md`, "Theming contract
 - Browser part: `npm run lint`, `npm run typecheck`, `npm test` (builds the page's script, then the viewer's unit tests
   and its browser tests on a harness page: the built script on an empty page, mounted on fixture models).
 - Test ELFs are built with `struct` around hand-assembled bytes. No binary is committed.
-- CI (`.github/workflows/ci.yml`) runs all of it, builds the wheels and checks the page's script is inside.
+- CI (`.github/workflows/ci.yml`) runs all of it, builds the wheels and checks the page's script is inside. A `v*` tag
+  also runs `.github/workflows/release.yml`, which does the same build and attaches the wheels to the release.
 
 ## Roadmap
 - **0.2:** lenses, small pure rules over the tools' facts (with the interface they plug into), once the facts they read
