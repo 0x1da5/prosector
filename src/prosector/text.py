@@ -32,6 +32,12 @@ def _n(v: int) -> str:
     return f"{v:,}"
 
 
+def _count(model: Model, key: str, one: str, many: str = "") -> str:
+    """How many items the model's list `key` holds, with the noun in the right number."""
+    n = len(model.get(key) or [])
+    return f"{_n(n)} {one if n == 1 else many or one + 's'}"
+
+
 def _dash(v: Any) -> str:
     return "-" if v is None or v == "" else shown(str(v))
 
@@ -62,19 +68,24 @@ def layout_facts(model: Model) -> Facts:
 
 
 def disasm_facts(model: Model) -> Facts:
-    """What the walk covered: architecture, walk roots by kind, instructions and bytes, structure, schema."""
+    """What the walk covered: architecture (and the reason when nothing was walked), walk roots by kind, instructions
+    and bytes, structure, schema."""
     tool: dict[str, Any] = model.get("tool") or {}
     roots: list[dict[str, Any]] = model.get("roots") or []
     kinds: dict[str, int] = {}
     for r in roots:
         kinds[str(r["kind"])] = kinds.get(str(r["kind"]), 0) + 1
     by_kind = ", ".join(f"{k} {_n(v)}" for k, v in sorted(kinds.items()))
+    reason: Facts = []
     if model.get("arch") is None:
         arch = f"none: {shown(model.get('reason') or 'not walked')}"
     else:
         arch = f"{shown(model['arch'])} ({shown(model.get('mode') or '')})"
+        if model.get("reason"):  # a known machine, but nothing to walk (e.g. no executable loader mapping)
+            reason = [("reason", shown(model["reason"]))]
     return [
         ("arch", arch),
+        *reason,
         ("walk roots", f"{_n(sum(kinds.values()))}" + (f" ({by_kind})" if by_kind else "")),
         (
             "instructions",
@@ -83,9 +94,9 @@ def disasm_facts(model: Model) -> Facts:
         ),
         (
             "structure",
-            f"{_n(len(model.get('blocks') or []))} blocks, {_n(len(model.get('gaps') or []))} gaps not walked,"
-            f" {_n(len(model.get('indirect') or []))} indirect branches, {_n(len(model.get('conflicts') or []))}"
-            " conflicts",
+            f"{_count(model, 'blocks', 'block')}, {_count(model, 'gaps', 'gap')} not walked,"
+            f" {_count(model, 'indirect', 'indirect branch', 'indirect branches')},"
+            f" {_count(model, 'conflicts', 'conflict')}",
         ),
         (
             "schema",
@@ -105,8 +116,8 @@ def notes(model: Model) -> list[tuple[str, list[str]]]:
             (
                 f"limits ({len(limits)})",
                 [
-                    f"{shown(str(lim['what']))}: {_n(lim['shown'])} shown of "
-                    + ("not counted" if lim.get("total") is None else _n(lim["total"]))
+                    f"{shown(str(lim['what']))}: {_n(lim['shown'])} "
+                    + ("shown, total not counted" if lim.get("total") is None else f"of {_n(lim['total'])} shown")
                     for lim in limits
                 ],
             )
@@ -204,19 +215,29 @@ class Line:
         return shown(f"{self.mnemonic} {self.op_str}".rstrip())
 
 
+def tsv_lines(tsv: bytes) -> Iterator[str]:
+    """The listing's lines one at a time, so a reader that stops early (the report's cap) never decodes or holds the
+    rest; empty lines are skipped."""
+    start, end = 0, len(tsv)
+    while start < end:
+        stop = tsv.find(b"\n", start)
+        stop = end if stop < 0 else stop
+        if stop > start:
+            yield tsv[start:stop].decode("utf-8", "replace")
+        start = stop + 1
+
+
 def disasm_events(model: Model, tsv: bytes) -> Iterator[tuple[str, Any]]:
-    """The listing in file-offset order, with a ("label", root) before the line a named walk root starts at and a
-    ("gap", gap) where executable bytes were not walked; ("line", Line) otherwise."""
+    """The listing in file-offset order, with a ("label", root) before the line the entry point or a named walk root
+    starts at and a ("gap", gap) where executable bytes were not walked; ("line", Line) otherwise."""
     labels: dict[int, list[dict[str, Any]]] = {}
     roots: list[dict[str, Any]] = model.get("roots") or []
     for r in roots:
-        if r.get("name"):
+        if r.get("name") or r["kind"] == "entry":
             labels.setdefault(r["offset"], []).append(r)
     gaps = sorted(model.get("gaps") or [], key=lambda g: g["offset"])
     gi = 0
-    for raw in tsv.decode("utf-8", "replace").splitlines():
-        if not raw:
-            continue
+    for raw in tsv_lines(tsv):
         ln = Line(raw)
         while gi < len(gaps) and gaps[gi]["offset"] < ln.offset:
             yield "gap", gaps[gi]
@@ -233,7 +254,9 @@ def gap_text(gap: dict[str, Any]) -> str:
 
 
 def label_text(root: dict[str, Any]) -> str:
-    return f"<{shown(root['name'])}> ({root['kind']})"
+    """`<name> (kind)` for a named walk root; `<entry>` for the entry point, which has no name."""
+    kind = shown(str(root["kind"]))
+    return f"<{shown(root['name'])}> ({kind})" if root.get("name") else f"<{kind}>"
 
 
 def disasm_text(model: Model, tsv: bytes, name: str) -> Iterator[str]:

@@ -37,7 +37,9 @@ uv venv ~/.local/prosector && VIRTUAL_ENV=~/.local/prosector uv pip install dist
 ~/.local/prosector/bin/prosector --help
 ```
 
-`scripts/check-wheel.sh` does exactly this in a scratch directory and runs the three commands on a generated ELF.
+`uv build` does not run npm: a wheel built without `npm run build` installs, but its `prosector report` says the
+page's script is missing. `scripts/check-wheel.sh` does all of the above (it replaces `dist/`) in a scratch directory,
+fails when the script is not built, and runs the three commands on a generated ELF.
 
 ## Use
 
@@ -51,11 +53,14 @@ prosector report a.out -o a.html           # one HTML page: the layout map and t
 
 - `--json` hands over to the tool's own CLI, so the JSON is byte for byte what `python -m format_inspector layout` or
   `python -m disassembler listing` prints. The same bytes and tool version always give the same output.
+- The walk covers only bytes a loader would map executable (a PT_LOAD with the X flag). A relocatable file (ET_REL:
+  `.o`, `.ko`) has no loader mappings, so nothing in it is walked; `disasm` gives the reason.
 - The text output is for people and may change between releases; the JSON is the contract (`CONTRACT.md`).
 - Every string read from the file (a section name, a symbol, the file name) is shown as text: control, bidi and other
   invisible characters are written as `\x..` / `\u....` escapes, so a name cannot drive your terminal or reorder
   what you read.
-- An unreadable path exits 2. A file that is not ELF is said so and exits 0.
+- A path that cannot be read, or is not a regular file (a directory, FIFO or device is never read), exits 2, and so
+  does an output file that cannot be written. A file that is not ELF is said so and exits 0.
 
 ### The report page
 One file with everything inline. It loads nothing: its Content-Security-Policy allows no request and runs only its own

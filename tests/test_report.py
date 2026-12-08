@@ -16,7 +16,7 @@ import prosector.report as rep
 from prosector.__main__ import main
 
 CODE = b"\xe8\x02\x00\x00\x00\xc3\xcc\x90\xc3"
-EVIL = '</script><img src=x onerror="alert(1)">&amp;<!-- '
+EVIL = '</script><img src=x onerror="alert(1)">&amp;<!--\u2028'
 JS, CSS = "window.ok=1", ".x{color:red}"
 
 
@@ -52,7 +52,7 @@ def test_the_page_loads_nothing_and_runs_only_its_own_script() -> None:
 def test_every_string_from_the_file_is_text() -> None:
     p = page(name=EVIL)
     body = p.split("<body>")[1]
-    assert "<img" not in body and "<!--" not in body and " " not in body
+    assert "<img" not in body and "<!--" not in body and "\u2028" not in body
     assert body.count("</script>") == 2  # only the page's own two elements end
     # the model round-trips from its script element unchanged
     data = re.search(r'<script type="application/json" id="prosector-layout-data">(.*?)</script>', p, re.S).group(1)  # type: ignore[union-attr]
@@ -102,3 +102,27 @@ def test_the_built_viewer_inlines_safely() -> None:
     js, css = rep._bundle()  # pyright: ignore[reportPrivateUsage]
     assert "</script" not in js.lower() and "</style" not in css.lower()
     assert "prosectorReport" in js
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_the_listing_marks_the_entry_point() -> None:
+    assert '<tr class="r-label"><td>100</td><td colspan="4">&lt;entry&gt;</td></tr>' in page()
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_the_policy_allows_no_images() -> None:
+    assert "img-src" not in page()  # default-src 'none' covers them; nothing on the page is an image
+
+
+@pytest.mark.parametrize(
+    ("js", "css"), [("a</SCRIPT>b", ""), ("x='<!--'", ""), ("", "a</style>b")], ids=["script-end", "comment", "style"]
+)
+def test_a_bundle_that_cannot_be_inlined_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, js: str, css: str
+) -> None:
+    (tmp_path / "_bundle").mkdir()
+    (tmp_path / "_bundle" / "report.js").write_text(js)
+    (tmp_path / "_bundle" / "report.css").write_text(css)
+    monkeypatch.setattr(rep.resources, "files", lambda _: tmp_path)
+    with pytest.raises(rep.BundleMissing, match="cannot be inlined"):
+        rep._bundle()  # pyright: ignore[reportPrivateUsage]
