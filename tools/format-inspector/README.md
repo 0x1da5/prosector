@@ -16,10 +16,15 @@ Exit 2, with a message on stderr, when the path cannot be read or is not a regul
 device); a regular file that is not ELF exits 0 with that fact in the model. File names in messages are escaped.
 
 ```python
-from format_inspector import layout
+from format_inspector import layout, read_file, shown
 
-model = layout(open("a.out", "rb").read())
+model = layout(read_file("a.out"))
 ```
+
+`read_file(path)` returns the bytes of a regular file (a link to one is followed) and raises `OSError` for anything
+else, with `strerror` "not a regular file", before opening it and again on the open file, without blocking on a
+FIFO. `shown(text)` writes every character that is not plainly printable as a `\x..` / `\u....` escape; the commands
+use both, so they refuse the same files and print names the same way.
 
 ## The model (`format-inspector/layout@1`, see `schema/layout-1.schema.json`)
 

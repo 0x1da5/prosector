@@ -8,24 +8,10 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from typing import Any
 
+from format_inspector import shown
+
 Model = dict[str, Any]
 Facts = list[tuple[str, str]]
-
-
-def shown(text: str) -> str:
-    """`text` with every character that is not plainly printable (controls, escapes, bidi and other format
-    characters, line breaks, other whitespace than the space) written as a `\\x..`/`\\u....` escape."""
-    out: list[str] = []
-    for ch in text:
-        if ch == " " or (ch.isprintable() and not ch.isspace()):
-            out.append(ch)
-        elif ord(ch) < 0x100:
-            out.append(f"\\x{ord(ch):02x}")
-        elif ord(ch) < 0x10000:
-            out.append(f"\\u{ord(ch):04x}")
-        else:
-            out.append(f"\\U{ord(ch):08x}")
-    return "".join(out)
 
 
 def _n(v: int) -> str:

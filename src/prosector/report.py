@@ -16,10 +16,10 @@ from importlib import resources
 from typing import Any
 
 from disassembler import Caps, disassemble
-from format_inspector import layout
+from format_inspector import layout, shown
 
 from . import __version__
-from .text import Facts, Line, disasm_events, disasm_facts, gap_text, label_text, layout_facts, notes, shown
+from .text import Facts, Line, disasm_events, disasm_facts, gap_text, label_text, layout_facts, notes
 
 LINES = 10_000  # instructions listed on the page by default; the rest are counted and the cap said
 

@@ -8,17 +8,16 @@ from __future__ import annotations
 
 import argparse
 import os
-import stat
 import sys
 from collections.abc import Iterable
 
 import disassembler.__main__ as disassembler_cli
 import format_inspector.__main__ as format_inspector_cli
 from disassembler import Caps, disassemble
-from format_inspector import layout
+from format_inspector import layout, read_file, shown
 
 from . import __version__
-from .text import disasm_text, layout_text, shown
+from .text import disasm_text, layout_text
 
 NEVER_RUN = "It reads the file's bytes; it never runs, loads or emulates them."
 
@@ -28,20 +27,9 @@ def _fail(what: str, path: str, why: str) -> None:
 
 
 def _read(path: str) -> bytes | None:
-    """The bytes of the regular file at `path`, or None (said on stderr). A FIFO, a device or a directory is refused
-    before any read: opened non-blocking, so a FIFO cannot hang it, and never read, so /dev/zero cannot fill memory."""
+    """The bytes of the regular file at `path`, or None (said on stderr)."""
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
-    except OSError as e:
-        _fail("read", path, e.strerror or str(e))
-        return None
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
-        os.close(fd)
-        _fail("read", path, "not a regular file")
-        return None
-    try:
-        with os.fdopen(fd, "rb") as fh:
-            return fh.read()
+        return read_file(path)
     except OSError as e:
         _fail("read", path, e.strerror or str(e))
         return None

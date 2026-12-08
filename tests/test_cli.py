@@ -11,7 +11,7 @@ from elfbuild import BASE, CODE_OFF, Spec, Sym, build
 import disassembler.__main__ as disassembler_cli
 import format_inspector.__main__ as format_inspector_cli
 from prosector.__main__ import main
-from prosector.text import shown
+from format_inspector import shown
 
 # call +2 (to the nop), ret; an int3 nothing reaches (a gap); nop; ret
 CODE = b"\xe8\x02\x00\x00\x00\xc3\xcc\x90\xc3"
@@ -169,6 +169,13 @@ def test_only_a_regular_file_is_read_and_its_name_is_shown_escaped(
         assert main([cmd, str(hostile)]) == 2
         err = capsys.readouterr().err
         assert "\x1b" not in err and "‮" not in err and f"cannot read {shown(str(hostile))}: " in err
+    # the tools print the name as the command does (one escaper): non-ASCII letters stay, controls are escaped
+    missing = str(tmp_path / "x\x1b[31mREDé")
+    for argv in (["inspect"], ["inspect", "--json"], ["disasm"], ["disasm", "--json"]):
+        assert main([*argv, missing]) == 2
+        err = capsys.readouterr().err
+        assert err.split(": ", 1)[1] == f"cannot read {shown(missing)}: No such file or directory\n", argv
+        assert "REDé" in err
 
 
 def test_an_unwritable_report_path_is_said_without_a_traceback(

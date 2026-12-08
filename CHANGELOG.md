@@ -18,9 +18,9 @@ is not breaking): Thumb listings, section names under `e_shstrndx` 0, new `error
   ELF is the layout's own error; a `sections` limit of the layout is repeated in the listing's `limits[]`.
 - format-inspector: `e_shstrndx` 0 gives empty section names and no error (names were read through section header 0);
   `e_phnum` PN_XNUM with no usable count is said in `errors[]`.
-- All three commands read only regular files (a FIFO, device such as `/dev/zero`, or directory exits 2 before any
-  read); file names in error messages are escaped; an unwritable `-o`, `--tsv` or `--idx` (or `-o` naming the input)
-  says so and exits 2 instead of a traceback.
+- All three commands read only regular files (a FIFO, device such as `/dev/zero`, or directory exits 2 before it is
+  opened or read); file names in error messages are escaped, the same way by all three; an unwritable `-o`, `--tsv` or
+  `--idx` says so and exits 2 instead of a traceback.
 - prosector: `--lines` below 0 and a `--time-budget` that is not a finite number above 0 are refused; `disasm` text and
   the report give the reason nothing was walked also when the machine is known (relocatable files); the listings mark
   the entry point with an `<entry>` line; singular counts and clearer limit lines.
@@ -42,6 +42,7 @@ is not breaking): Thumb listings, section names under `e_shstrndx` 0, new `error
   `npm run build` lacks the report's script.
 
 ### Added
+- format-inspector: `read_file(path)` (a regular file's bytes, or `OSError`) and `shown(text)` (the name escaper).
 - viewer: `fileExtent(region)` from `./scale`, optional `toScale` on `BandLayout`, `LayoutMapProps` exported.
 - A browser test that opens a page written by `prosector report` and fails on any policy violation, page error or
   request (CI's viewer job sets up uv for it).

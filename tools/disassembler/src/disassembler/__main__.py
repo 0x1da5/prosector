@@ -8,31 +8,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import stat
 import sys
+
+from format_inspector import read_file, shown
 
 from ._meta import __version__
 from .listing import disassemble
 from .walk import Caps
-
-
-def _name(path: str) -> str:
-    """A path as it may be shown on a terminal: control and non-ASCII characters as escapes."""
-    return path.encode("unicode_escape", "backslashreplace").decode("ascii")
-
-
-def _read(path: str) -> bytes | None:
-    """The file's bytes, or None after a message. Only a regular file is read: a FIFO would block and a device
-    such as /dev/zero would never end."""
-    try:
-        if not stat.S_ISREG(os.stat(path).st_mode):
-            print(f"disassembler: cannot read {_name(path)}: not a regular file", file=sys.stderr)
-            return None
-        with open(path, "rb") as fh:
-            return fh.read()
-    except OSError as e:
-        print(f"disassembler: cannot read {_name(path)}: {e.strerror or e}", file=sys.stderr)
-        return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -45,8 +27,10 @@ def main(argv: list[str] | None = None) -> int:
     lp.add_argument("--idx", help="write the listing index (JSON) here")
     lp.add_argument("--time-budget", type=float, default=None, help="seconds the walk may take")
     args = ap.parse_args(argv)
-    data = _read(args.path)
-    if data is None:
+    try:
+        data = read_file(args.path)
+    except OSError as e:
+        print(f"disassembler: cannot read {shown(args.path)}: {e.strerror or e}", file=sys.stderr)
         return 2
     result = disassemble(data, caps=Caps(time_s=args.time_budget))
     idx = json.dumps(result.index, sort_keys=True) + "\n"
@@ -56,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
                 with open(path, "wb") as fh:
                     fh.write(body)
             except OSError as e:
-                print(f"disassembler: cannot write {_name(path)}: {e.strerror or e}", file=sys.stderr)
+                print(f"disassembler: cannot write {shown(path)}: {e.strerror or e}", file=sys.stderr)
                 return 2
     text = json.dumps(result.model, sort_keys=True) + "\n"  # no indent: a capped hostile model stays small
     try:
