@@ -38,7 +38,7 @@ wheels = [
 
 [[package]]
 name = "disassembler"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "tools/disassembler" }
 dependencies = [
     { name = "capstone" },
@@ -67,7 +67,7 @@ dev = [
 
 [[package]]
 name = "format-inspector"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "tools/format-inspector" }
 
 [package.dev-dependencies]
@@ -124,7 +124,7 @@ wheels = [
 
 [[package]]
 name = "prosector"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "disassembler" },

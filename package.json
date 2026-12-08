@@ -1,6 +1,6 @@
 {
   "name": "prosector",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "The prosector's browser part: the layout map viewer (viewer/) and the report page's script. Not on npm: a project that hosts the viewer installs this repository's release tag; the files it gets are the viewer's sources.",

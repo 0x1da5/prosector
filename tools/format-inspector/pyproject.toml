@@ -1,6 +1,6 @@
 [project]
 name = "format-inspector"
-version = "0.1.0"
+version = "0.2.0"
 description = "Static file-format layout inspector: shows how a file sits on disk and how a loader would map it. Never executes input."
 requires-python = ">=3.12"
 license = "Apache-2.0"

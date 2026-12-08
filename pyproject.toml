@@ -1,13 +1,13 @@
 [project]
 # The distribution, the command and the import package share one name.
 name = "prosector"
-version = "0.1.0"
+version = "0.2.0"
 description = "Looks at a file's bytes without running them: its layout and the code a deterministic walk reaches, as text, JSON or one HTML page."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-dependencies = ["format-inspector==0.1.0", "disassembler==0.1.0"]
+dependencies = ["format-inspector==0.2.0", "disassembler==0.2.0"]
 
 [project.urls]
 Source = "https://github.com/0x1da5/prosector"

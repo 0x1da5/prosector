@@ -1,10 +1,10 @@
 [project]
 name = "disassembler"
-version = "0.1.0"
+version = "0.2.0"
 description = "Static disassembler: decodes the instructions a deterministic walk reaches from an ELF's entry point, symbols and init arrays. Never executes input."
 requires-python = ">=3.12"
 license = "Apache-2.0"
-dependencies = ["capstone==5.0.9", "format-inspector==0.1.0"]
+dependencies = ["capstone==5.0.9", "format-inspector==0.2.0"]
 
 [build-system]
 requires = ["hatchling"]
