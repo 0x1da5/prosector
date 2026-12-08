@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { exampleModel } from '../../viewer/example'
 import { hostileModel } from '../../viewer/hostileModel'
-import { band, mount, openMap, openPage } from './harness'
+import type { LayoutModel } from '../../viewer/model'
+import { band, openMap, openPage } from './harness'
 
 // The layout map viewer alone, on the harness page with fixture models.
 
@@ -110,10 +111,16 @@ test('a crafted 19.5k-region model renders, hovers and clicks inside budget, not
   await page.setViewportSize({ width: 1280, height: 900 })
   const model = hostileModel()
   await openPage(page)
-  const t0 = Date.now()
-  await mount(page, model)
-  await expect(page.getByTestId('layout-map').locator('svg').first()).toBeVisible()
-  const renderMs = Date.now() - t0
+  // the model is handed over first, so the timer inside the page counts mount → painted, not the 3.8 MB transfer
+  await page.evaluate((m) => ((window as unknown as { model: unknown }).model = m), model)
+  const renderMs = await page.evaluate(async () => {
+    const w = window as unknown as { model: LayoutModel; prosectorReport: { mount: (el: Element, m: LayoutModel) => void } }
+    const t = performance.now()
+    w.prosectorReport.mount(document.getElementById('prosector-layout')!, w.model)
+    while (!document.querySelector('[data-testid="layout-map"] svg.lm-svg')) await new Promise((r) => setTimeout(r, 5))
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    return performance.now() - t
+  })
   const drawn = await page.locator('[data-testid="layout-map"] svg [data-region]').count()
   const [hoverMs, clickMs] = await page.evaluate(async () => {
     const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
@@ -134,8 +141,8 @@ test('a crafted 19.5k-region model renders, hovers and clicks inside budget, not
   const readout = (await page.getByTestId('layout-map').locator('.lm-readout').boundingBox())!
   expect(readout.height).toBeGreaterThan(0)
   expect(readout.y + readout.height).toBeLessThanOrEqual(900)
-  console.log(JSON.stringify({ renderMs, drawn, hoverMs: Math.round(hoverMs), clickMs: Math.round(clickMs) }))
-  expect(renderMs).toBeLessThanOrEqual(5_000) // a freeze test: 3 s on a quiet host, 3.2 s seen under load
+  console.log(JSON.stringify({ renderMs: Math.round(renderMs), drawn, hoverMs: Math.round(hoverMs), clickMs: Math.round(clickMs) }))
+  expect(renderMs).toBeLessThanOrEqual(3_000) // a freeze test: about 0.25 s on a quiet host
   expect(drawn).toBeLessThanOrEqual(2000)
   expect(hoverMs).toBeLessThanOrEqual(100)
   expect(clickMs).toBeLessThanOrEqual(100)
