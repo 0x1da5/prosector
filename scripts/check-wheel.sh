@@ -33,4 +33,17 @@ bin=$work/venv/bin
 "$bin/prosector" report "$work/a.elf" -o "$work/a.html"
 grep -q 'prosectorReport' "$work/a.html" || { echo "the page has no viewer script" >&2; exit 1; }
 echo "report: $work/a.html ($(wc -c <"$work/a.html") bytes), the viewer's script inside"
+# the app and the menu entry from the installed wheel
+XDG_DATA_HOME="$work/data" "$bin/prosector" desktop-install
+test -f "$work/data/applications/prosector.desktop" -a -f "$work/data/icons/hicolor/scalable/apps/prosector.svg" ||
+  { echo "desktop-install wrote no menu entry or icon" >&2; exit 1; }
+"$bin/prosector" app --no-browser >"$work/app.out" &
+app_pid=$!
+trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+for _ in $(seq 50); do grep -q 'launch.html' "$work/app.out" && break; sleep 0.1; done
+launch=$(sed -n 's/^prosector app: open \(.*\) (readable only by you)$/\1/p' "$work/app.out")
+url=$(grep -o 'http://127.0.0.1:[0-9]*/' "$launch" | head -n 1)  # the launch page names the port
+"$bin/python" -c 'import sys,urllib.request; print("app: GET / ->", urllib.request.urlopen(sys.argv[1], timeout=5).status)' "$url"
+kill "$app_pid"
+wait "$app_pid" || true
 echo "check-wheel: ok"

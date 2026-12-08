@@ -42,7 +42,7 @@ Node 20+ is also needed, for the report page:
 
 ```
 git clone https://github.com/0x1da5/prosector && cd prosector
-git checkout v0.1.0
+# main has the app; for a fixed version use the latest release tag that carries it: git checkout v<version>
 uv sync --locked                 # the tools, the command and the dev tools, from uv.lock
 npm ci && npm run build          # only for `prosector report` and `app`: builds the page's script into the package
 uv run prosector --help
@@ -105,8 +105,12 @@ prosector app --help          # --port, --no-browser, --browser {auto,app,defaul
   on stdout; it is traded once for a session secret that stays in the page's `sessionStorage`.
 - **The report** is the page `prosector report` writes (same bytes for the same file), shown in a sandboxed frame.
   There is no second renderer.
-- **Problems** show in the window: a file over 512 MiB, a bundle that is not built, a file that is not a regular
-  file.
+- **Problems** show in the window: a file over 512 MiB, a bundle that is not built, a dropped folder or a file the
+  browser cannot read (the window never sees a device or FIFO as a file). A file dropped outside the drop zone is
+  ignored.
+- **Without a graphical session** (no `DISPLAY` or `WAYLAND_DISPLAY`) nothing is opened: the launch page's path is
+  printed and the server keeps running. A browser that is a snap, or a script that starts one, is not used for the
+  app window (it cannot read the launch page); a browser that ends at once falls back to the default browser.
 - **Closing** the window stops the server (within about 150 s when it was a browser tab). Nothing is written to disk:
   a file lives in memory while its page is kept (the last 8 pages, at most 256 MiB), and a second start is its own
   instance.

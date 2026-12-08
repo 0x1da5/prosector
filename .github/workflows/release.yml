@@ -24,11 +24,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
+          package-manager-cache: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: The tag names the version in all three pyproject.toml
+        run: |
+          for f in pyproject.toml tools/format-inspector/pyproject.toml tools/disassembler/pyproject.toml; do
+            v=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$f" | head -n 1)
+            [ "$GITHUB_REF_NAME" = "v$v" ] || { echo "$f is version '$v', the tag is $GITHUB_REF_NAME" >&2; exit 1; }
+          done
       - run: npm ci
       - run: npm run build
       - run: uv sync --locked
