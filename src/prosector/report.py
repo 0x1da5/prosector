@@ -35,7 +35,8 @@ def _bundle() -> tuple[str, str]:
         css = (folder / "report.css").read_text(encoding="utf-8")
     except (FileNotFoundError, NotADirectoryError) as e:
         raise BundleMissing(
-            "the report's viewer script is not built: run `npm ci && npm run build` at the repository root"
+            "the report's viewer script is not in this install: it was built without `npm ci && npm run build`"
+            " (run at the repository root, before `uv build` for a wheel)"
         ) from e
     # `</script` would end the inline element early; `<!--` (then `<script`) would keep the real end from ending it
     if "</script" in js.lower() or "<!--" in js or "</style" in css.lower():

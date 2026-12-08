@@ -37,7 +37,9 @@ uv venv ~/.local/prosector && VIRTUAL_ENV=~/.local/prosector uv pip install dist
 ~/.local/prosector/bin/prosector --help
 ```
 
-`scripts/check-wheel.sh` does exactly this in a scratch directory and runs the three commands on a generated ELF.
+`uv build` does not run npm: a wheel built without `npm run build` installs, but its `prosector report` says the
+page's script is missing. `scripts/check-wheel.sh` does all of the above (it replaces `dist/`) in a scratch directory,
+fails when the script is not built, and runs the three commands on a generated ELF.
 
 ## Use
 

@@ -2,12 +2,14 @@
 # Builds the three wheels, checks the report's script is inside prosector's, installs them into a fresh venv and runs
 # `prosector inspect`, `disasm` and `report` on a test ELF built from source. Run after `npm run build`.
 # Usage: scripts/check-wheel.sh [work dir]   (default: a temporary dir; the venv, the ELF and the page go there)
+# It deletes and rebuilds dist/ in the checkout.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work=${1:-$(mktemp -d)}
 mkdir -p "$work"
 
 test -s src/prosector/_bundle/report.js || { echo "the report's script is not built: npm ci && npm run build" >&2; exit 1; }
+echo "check-wheel: replacing dist/ with fresh wheels"
 rm -rf dist
 uv build --all-packages --out-dir dist
 whl=$(ls dist/prosector-*.whl)
