@@ -262,3 +262,48 @@ def test_a_block_starts_at_every_path_start() -> None:
 def test_init_array_slots_read_are_capped() -> None:
     m = disassemble(build(x86_spec(init_array=[0] * 5000)), caps=Caps(roots=10)).model
     assert any(x["what"] == "array_slots" for x in m["limits"])
+
+
+# --- fix round 2 -------------------------------------------------------------------------------------------------
+
+
+def _space_model(maps: list[tuple[int, int, int]]) -> dict[str, object]:
+    """A layout model with one R-X LOAD per (file offset, vaddr, size)."""
+    return {
+        "regions": [{"kind": "segment", "id": f"phdr:{i}", "perms": "R-X"} for i in range(len(maps))],
+        "mappings": [{"segment": f"phdr:{i}", "file": {"offset": o, "size": n}, "mem": {"addr": f"0x{a:x}"}}
+                     for i, (o, a, n) in enumerate(maps)],
+    }  # fmt: skip
+
+
+def test_space_lower_program_header_wins_per_address() -> None:
+    """Against a byte-by-byte reference: each vaddr maps through the first mapping (by index) that holds it."""
+    import random
+
+    from disassembler.space import Space
+
+    rnd = random.Random(7)
+    for _ in range(200):
+        maps = [(rnd.randrange(0, 500), rnd.randrange(0, 200), rnd.randrange(0, 60)) for _ in range(rnd.randrange(8))]
+        sp = Space(_space_model(maps))
+        for v in range(0, 270):
+            want = next((o + v - a for o, a, n in maps if n > 0 and a <= v < a + n), None)
+            s = sp.find(v)
+            assert (None if s is None else s.fstart + v - s.vstart) == want
+        assert all(x.vend <= y.vstart for x, y in zip(sp.spans, sp.spans[1:], strict=False))
+
+
+def test_space_many_overlapping_mappings_build_fast() -> None:
+    """1,500 narrow then 1,500 wide R-X LOADs over one range (a crafted header): each wide one is cut against only
+    the claimed ranges it touches. This took minutes when every mapping was cut against every span."""
+    import time
+
+    from disassembler.space import Space
+
+    n = 1500
+    maps = [(10 * i, 0x10000 + 10 * i, 5) for i in range(n)] + [(0, 0x10000, 10 * n)] * n
+    t = time.monotonic()
+    sp = Space(_space_model(maps))
+    assert time.monotonic() - t < 2
+    assert len(sp.spans) == 2 * n  # n narrow pieces and the n holes between them, from the first wide mapping
+    assert sp.file_ranges() == [(0, 10 * n)]
