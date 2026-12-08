@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { LayoutModel } from '../../viewer/model'
@@ -33,3 +35,32 @@ export async function openMap(page: Page, model: unknown, head = ''): Promise<vo
 
 export const band = (page: Page, region: string, column: 'file' | 'mem' = 'file') =>
   page.locator(`[data-testid="layout-map"] [data-region="${region}"][data-column="${column}"]`)
+
+// host.tsx built once per run (vite.host.mjs): the viewer inside a host that passes inline callbacks
+const HOST = join(tmpdir(), 'prosector-test-host')
+let hostBuilt = false
+const VITE = join(__dirname, '..', '..', 'node_modules', 'vite', 'bin', 'vite.js')
+
+/** The map of `model` inside the test host (host.tsx); errors and console errors are collected in `errors`. */
+export async function openHost(page: Page, model: unknown, marks: unknown[] = []): Promise<string[]> {
+  if (!hostBuilt) {
+    execFileSync(process.execPath, [VITE, 'build', '-c', join(__dirname, 'vite.host.mjs')], { stdio: 'inherit' })
+    hostBuilt = true
+  }
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text())
+  })
+  const read = (f: string) => readFileSync(join(HOST, f), 'utf8')
+  await page.setContent(
+    `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${read('host.css')}</style></head>` +
+      `<body><div id="host" data-testid="layout-map"></div><script>${read('host.js')}</script></body></html>`,
+  )
+  await page.evaluate(([m, h]) => {
+    const w = window as unknown as { prosectorHost: { mount: (el: Element, m: unknown, h: unknown) => void } }
+    w.prosectorHost.mount(document.getElementById('host')!, m, h)
+  }, [model, marks] as const)
+  await page.locator('[data-testid="layout-map"] .lm').first().waitFor()
+  return errors
+}

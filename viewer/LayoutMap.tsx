@@ -433,6 +433,15 @@ const noHover = (): boolean => typeof window !== 'undefined' && !!window.matchMe
 const hitEl = (e: SyntheticEvent): Element | null => (e.target as Element | null)?.closest?.('[data-hit]') ?? null
 const hitOf = (e: SyntheticEvent): string | null => hitEl(e)?.getAttribute('data-hit') ?? null
 
+/** A ref holding the latest value: a host's callback may change every render, and no effect or memo depends on it. */
+function useLatest<T>(value: T) {
+  const ref = useRef(value)
+  useLayoutEffect(() => {
+    ref.current = value
+  })
+  return ref
+}
+
 export function LayoutMap({ model, highlights = [], selected = null, onSelect, onKey, readout: readoutMode = 'all' }: LayoutMapProps): JSX.Element {
   const wrap = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -448,11 +457,8 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
     if (pick !== null && !keep) setPick(null)
   }
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
-  // the host's callback may change every render; the memoised band layer never depends on it
-  const onSelectRef = useRef(onSelect)
-  useLayoutEffect(() => {
-    onSelectRef.current = onSelect
-  })
+  const onSelectRef = useLatest(onSelect)
+  const onKeyRef = useLatest(onKey)
 
   useLayoutEffect(() => {
     const el = wrap.current
@@ -618,8 +624,8 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
   const anyDrawn = highlights.some((h) => drawnIds.has(h.region))
   const grouped = groups.bands > 0
   useLayoutEffect(() => {
-    onKey?.({ grouped, inferred: anyDrawn })
-  }, [onKey, grouped, anyDrawn])
+    onKeyRef.current?.({ grouped, inferred: anyDrawn })
+  }, [onKeyRef, grouped, anyDrawn])
 
   const errors = model.errors ?? []
   const limits = model.limits ?? []
