@@ -333,3 +333,31 @@ def test_arm_section_root_takes_the_mode_of_a_thumb_root_at_its_address() -> Non
     assert [got[k][4] for k in sorted(got)] == ["movs", "bx", "nop", "bx"]
     assert all(x.get("mode") == "thumb" for x in r.model["roots"])
     assert all(b.get("mode") == "thumb" for b in r.model["blocks"])
+
+
+def test_empty_symbol_table_is_not_cut_off() -> None:
+    m = disassemble(build(Spec(code=b"\xc3", symtab_size=0))).model
+    assert not any("cut off" in e for e in m["errors"])
+
+
+def test_an_elf_with_an_unsupported_class_gives_the_layout_reason() -> None:
+    data = bytearray(build(x86_spec()))
+    data[4] = 3
+    assert disassemble(bytes(data)).model["reason"] == "unsupported ELF class"
+    assert disassemble(b"\x7fELF\x02").model["reason"] == "truncated ELF header"
+
+
+def test_sections_past_the_layout_cap_are_a_listing_limit() -> None:
+    """7,002 section headers (the layout lists 7,000): the ones past the cap are not read for roots either."""
+    e = "<"
+    code_off = 64 + 56
+    ph = struct.pack(e + "IIQQQQQQ", 1, 5, 0, 0x400000, 0x400000, code_off + 1, code_off + 1, 0x1000)
+    shoff = code_off + 8
+    nsec = 7002
+    head = b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack(e + "HHIQQQIHHHHHH", 2, 62, 1, 0x400000 + code_off, 64,
+                                                            shoff, 0, 64, 56, 1, 64, nsec, 0)  # fmt: skip
+    data = head + ph + b"\xc3" + bytes(7) + bytes(64 * nsec)
+    m = disassemble(data).model
+    assert m["instructions"] == 1
+    assert {"what": "sections", "shown": 7000, "total": nsec} in m["limits"]
+    assert not any(x["what"] == "sections" for x in disassemble(build(x86_spec())).model["limits"])

@@ -48,7 +48,8 @@ r.model, r.tsv, r.index
 ## The model (`disassembler/listing@1`, see `schema/listing-1.schema.json`)
 
 `schema`, `tool {name, version}`, `capstone`, `format` (`elf` or null), `arch`, `mode` (`"64 little"`,
-`"arm little"`…), `reason` (why nothing was walked, else null), `roots[]` (`{vaddr, offset, kind, name?, mode?}`),
+`"arm little"`…), `reason` (why nothing was walked, else null; for a file the layout does not read as ELF, its first error,
+such as `not an ELF file` or `unsupported ELF class`), `roots[]` (`{vaddr, offset, kind, name?, mode?}`),
 `blocks[]` (runs of consecutively decoded instructions, a new one at every path start: `{offset, vaddr, size, count, from: {kind, offset?}, mode?}`;
 `from` is how the walk first reached the block: a root kind, or `call` / `jump` / `branch` from the instruction at
 `offset`), `gaps[]` (`{offset, size}`), `indirect[]` and `conflicts[]` (file offsets), `limits[]`
@@ -63,7 +64,9 @@ a binary search and one bounded read.
 
 **Caps** (`Caps`, each hit recorded in `limits[]`): 2,000,000 instructions, 200,000 walk roots, 100,000 symbols read,
 48 MiB of listing text and an optional time budget (`time_s`) end the walk cleanly; the model lists at most 100,000
-blocks, gaps, indirect offsets and conflicts each (the listing keeps every instruction). A file whose every
+blocks, gaps, indirect offsets and conflicts each (the listing keeps every instruction). When the layout model
+lists only part of the section headers (its `sections` limit), the same entry is in `limits[]` here: the sections past
+it are not read for roots. A file whose every
 instruction is its own block (`eb 01 cc` repeated) stays a model of a few MiB.
 
 **Determinism:** the same bytes, model, caps and tool version give the same model, listing and index, byte for byte.

@@ -138,7 +138,7 @@ def find(data: bytes, model: dict[str, Any], *, arm: bool, max_symbols: int, max
                 continue
             count = declared // ent
             out.symbols_total += count
-            if f is None or f[1] < declared:
+            if declared and (f is None or f[1] < declared):
                 out.errors.append(f"{sid}: symbol table cut off by the end of the file")
             if f is None:
                 continue
