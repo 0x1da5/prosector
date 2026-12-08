@@ -22,6 +22,7 @@ from .space import Space
 CHUNK_MIN = 64  # bytes handed to Capstone for a new path; doubled while the path runs on
 CHUNK_MAX = 4096
 CLOCK_EVERY = 1024  # instructions between looks at the clock
+IT_BLOCK = 16  # bytes a Thumb IT instruction can govern (four 32-bit instructions)
 
 FREE, START, INSIDE = 0, 1, 2
 
@@ -98,9 +99,12 @@ def run(data: bytes, arch: Arch, space: Space, roots: list[Root], caps: Caps) ->
             if off >= limit:
                 break
             got = False
-            for i in dec.run(data[off : min(off + chunk, limit)], vaddr):
+            start, end = off, min(off + chunk, limit)
+            for i in dec.run(data[start:end], vaddr):
                 got = True
                 o, n = off, i.size
+                if thumb and i.id == _cs.ARM_INS_IT and start < o and o + n + IT_BLOCK > end and end < limit:
+                    break  # Capstone keeps IT state only within one call: the next chunk starts at the IT
                 if mark[o] == START:
                     stop_after = 0
                     break

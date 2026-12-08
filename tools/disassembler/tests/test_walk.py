@@ -307,3 +307,17 @@ def test_space_many_overlapping_mappings_build_fast() -> None:
     assert time.monotonic() - t < 2
     assert len(sp.spans) == 2 * n  # n narrow pieces and the n holes between them, from the first wide mapping
     assert sp.file_ranges() == [(0, 10 * n)]
+
+
+def test_thumb_it_block_keeps_its_condition_across_decode_chunks() -> None:
+    """31 nops, `it eq` at +62 (the end of the first 64-byte chunk), `bxeq lr`, `movs r0, #1`, `bx lr`. Capstone
+    keeps IT state only within one call, so the walk never ends a chunk inside an IT block: `bxeq lr` stays a
+    conditional return and the path goes on."""
+    o = CODE_OFF
+    code = bytes.fromhex("00bf") * 31 + bytes.fromhex("08bf 7047 0120 7047")
+    r = disassemble(build(Spec(code=code, machine=40, cls=32, entry=va(o) | 1)))
+    got = by_off(r.tsv)
+    assert got[o + 62][4:6] == ["it", "eq"]
+    assert got[o + 64][4] == "bxeq"
+    assert got[o + 66][4:6] == ["movs", "r0, #1"] and got[o + 68][4] == "bx"
+    assert r.model["gaps"] == [{"offset": 0, "size": o}]

@@ -46,6 +46,7 @@ ARM_INS_TBH: int = _arm.ARM_INS_TBH
 ARM_INS_POP: int = _arm.ARM_INS_POP
 ARM_INS_LDM: int = _arm.ARM_INS_LDM
 ARM_INS_UDF: int = _arm.ARM_INS_UDF
+ARM_INS_IT: int = _arm.ARM_INS_IT
 ARM_CC_AL: int = _arm.ARM_CC_AL
 ARM_CC_INVALID: int = _arm.ARM_CC_INVALID
 ARM_REG_PC: int = _arm.ARM_REG_PC
