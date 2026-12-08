@@ -59,6 +59,27 @@ def test_cli_unwritable_output_is_a_message_and_exit_2(tmp_path: Path) -> None:
             assert r.returncode == 2 and "cannot write" in r.stderr and "Traceback" not in r.stderr, (opt, out)
 
 
+def test_cli_never_writes_over_its_input(tmp_path: Path) -> None:
+    p = tmp_path / "x.elf"
+    p.write_bytes(build(Spec(code=b"\xc3")))
+    before = p.read_bytes()
+    (tmp_path / "link").symlink_to(p)
+    for opt in ("--tsv", "--idx"):
+        for out in (p, tmp_path / "link"):
+            r = _cli(str(p), opt, str(out))
+            assert r.returncode == 2 and r.stdout == "" and "it is the input file" in r.stderr, (opt, out)
+    assert p.read_bytes() == before
+
+
+def test_cli_time_budget_is_a_finite_number_of_seconds_above_0(tmp_path: Path) -> None:
+    p = tmp_path / "x.elf"
+    p.write_bytes(build(Spec(code=b"\xc3")))
+    for bad in ("0", "-1", "nan", "inf", "x"):
+        r = _cli(str(p), f"--time-budget={bad}")
+        assert r.returncode == 2 and r.stdout == "" and "above 0" in r.stderr, bad
+    assert _cli(str(p), "--time-budget=0.5").returncode == 0
+
+
 def _check(schema: dict[str, Any], value: Any, defs: dict[str, Any], where: str) -> None:
     """A small structural check: types, required keys, no unknown keys, array items."""
     if "$ref" in schema:

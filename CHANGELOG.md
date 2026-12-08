@@ -19,11 +19,12 @@ is not breaking): Thumb listings, section names under `e_shstrndx` 0, new `error
 - format-inspector: `e_shstrndx` 0 gives empty section names and no error (names were read through section header 0);
   `e_phnum` PN_XNUM with no usable count is said in `errors[]`.
 - All three commands read only regular files (a FIFO, device such as `/dev/zero`, or directory exits 2 before it is
-  opened or read); file names in error messages are escaped, the same way by all three; an unwritable `-o`, `--tsv` or
-  `--idx` says so and exits 2 instead of a traceback.
-- prosector: `--lines` below 0 and a `--time-budget` that is not a finite number above 0 are refused; `disasm` text and
-  the report give the reason nothing was walked also when the machine is known (relocatable files); the listings mark
-  the entry point with an `<entry>` line; singular counts and clearer limit lines.
+  opened or read) and escape file names in error messages the same way; an unwritable `-o`, `--tsv` or `--idx`, or one
+  naming the input file (it was overwritten), says so and exits 2 instead of a traceback; a `--time-budget` that is not
+  a finite number above 0 is refused.
+- prosector: `--lines` below 0 is refused; `disasm` text and the report give the reason nothing was walked also when
+  the machine is known (relocatable files); the listings mark the entry point with an `<entry>` line; singular counts
+  and clearer limit lines.
 - viewer: no update loop when a host passes an inline `onKey`; a column whose spans no longer fit to scale says "not to
   scale"; band labels are clipped to their band and cut by code point; underscores show; a memory end past 2^64 is
   printed as such; a non-integer file offset in a hand-built model no longer blanks the map; the screen-reader label

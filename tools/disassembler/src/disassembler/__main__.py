@@ -17,6 +17,25 @@ from .listing import disassemble
 from .walk import Caps
 
 
+def seconds(text: str) -> float:
+    """A `--time-budget`: a finite number of seconds above 0."""
+    try:
+        s = float(text)
+    except ValueError:
+        s = 0.0
+    if not (0 < s < float("inf")):  # also refuses nan
+        raise argparse.ArgumentTypeError(f"must be a number of seconds above 0, not {text!r}")
+    return s
+
+
+def same_file(a: str, b: str) -> bool:
+    """Whether two paths name one file (an output must never be its own input)."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:  # one of them does not exist (yet)
+        return False
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="disassembler", description="Static disassembler (walk from the roots).")
     ap.add_argument("--version", action="version", version=f"disassembler {__version__}")
@@ -25,8 +44,12 @@ def main(argv: list[str] | None = None) -> int:
     lp.add_argument("path")
     lp.add_argument("--tsv", help="write the instruction listing here")
     lp.add_argument("--idx", help="write the listing index (JSON) here")
-    lp.add_argument("--time-budget", type=float, default=None, help="seconds the walk may take")
+    lp.add_argument("--time-budget", type=seconds, default=None, help="seconds the walk may take (above 0)")
     args = ap.parse_args(argv)
+    for out in (args.tsv, args.idx):
+        if out and same_file(out, args.path):
+            print(f"disassembler: cannot write {shown(out)}: it is the input file", file=sys.stderr)
+            return 2
     try:
         data = read_file(args.path)
     except OSError as e:

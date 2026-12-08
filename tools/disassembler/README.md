@@ -15,7 +15,8 @@ python -m disassembler listing <path> [--tsv listing.tsv] [--idx listing.idx] [-
 
 prints the model as JSON (sorted keys, no indent) on stdout and writes the listing and its index to the files named. Exit 2, with a
 message on stderr, when the path cannot be read or is not a regular file (a directory, a FIFO, a device), or when an
-output file cannot be written; file names in messages are escaped.
+output file cannot be written or names the input file; file names in messages are escaped. `S` is a finite number of
+seconds above 0.
 
 ```python
 from disassembler import Caps, disassemble

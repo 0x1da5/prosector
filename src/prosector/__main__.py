@@ -35,13 +35,6 @@ def _read(path: str) -> bytes | None:
         return None
 
 
-def _same_file(a: str, b: str) -> bool:
-    try:
-        return os.path.samefile(a, b)
-    except OSError:  # one of them does not exist (yet)
-        return False
-
-
 def _write(lines: Iterable[str]) -> None:
     try:
         for line in lines:
@@ -59,16 +52,6 @@ def _lines(text: str) -> int:
     if n < 0:
         raise argparse.ArgumentTypeError(f"must be a whole number, 0 or more, not {text!r}")
     return n
-
-
-def _seconds(text: str) -> float:
-    try:
-        s = float(text)
-    except ValueError:
-        s = 0.0
-    if not (0 < s < float("inf")):  # also refuses nan
-        raise argparse.ArgumentTypeError(f"must be a number of seconds above 0, not {text!r}")
-    return s
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -91,14 +74,18 @@ def _parser() -> argparse.ArgumentParser:
     dp.add_argument("--json", action="store_true", help="print the disassembler/listing@1 model instead")
     dp.add_argument("--tsv", help="with --json: write the instruction listing here")
     dp.add_argument("--idx", help="with --json: write the listing index (JSON) here")
-    dp.add_argument("--time-budget", type=_seconds, default=None, help="seconds the walk may take (above 0)")
+    dp.add_argument(
+        "--time-budget", type=disassembler_cli.seconds, default=None, help="seconds the walk may take (above 0)"
+    )
     rp = sub.add_parser("report", help="one self-contained HTML page: the layout map and the disassembly")
     rp.add_argument("path")
     rp.add_argument("-o", "--output", required=True, help="the HTML file to write")
     rp.add_argument(
         "--lines", type=_lines, default=None, help="instructions listed on the page (0 or more, default 10,000)"
     )
-    rp.add_argument("--time-budget", type=_seconds, default=None, help="seconds the walk may take (above 0)")
+    rp.add_argument(
+        "--time-budget", type=disassembler_cli.seconds, default=None, help="seconds the walk may take (above 0)"
+    )
     return ap
 
 
@@ -129,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     from .report import BundleMissing, report
 
-    if _same_file(args.output, args.path):
+    if disassembler_cli.same_file(args.output, args.path):
         _fail("write", args.output, "it is the input file")
         return 2
     data = _read(args.path)
