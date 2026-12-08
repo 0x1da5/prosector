@@ -23,17 +23,16 @@ from typing import ClassVar
 
 from format_inspector import shown
 
+from .app_pages import ID_RE, home_page, wrapper_page
 from .report import BundleMissing, bundle_problem, report
 
 MAX_UPLOAD = 512 * 1024 * 1024
 MAX_PAGES = 8  # report pages held, newest kept
 MAX_PAGES_BYTES = 256 * 1024 * 1024  # and at most this much html
 NAME_MAX = 255
-ID_RE = re.compile(r"[A-Za-z0-9_-]{1,32}")
 PREFIX_RE = re.compile(r"/r/([^/]*)(/page)?")
 HELLO_MAX = 256  # bytes read for the launch token; a longer body is not one
 
-HOME = b"<!DOCTYPE html><title>prosector</title>"
 CSP_NONE = "default-src 'none'"
 FORBIDDEN = "forbidden"
 
@@ -142,6 +141,10 @@ class Handler(BaseHTTPRequestHandler):
     def _text(self, status: int, text: str) -> None:
         self._send(status, text.encode(), "text/plain; charset=utf-8", CSP_NONE)
 
+    @staticmethod
+    def _html(page: str, csp: str) -> tuple[bytes, str, str]:
+        return page.encode(), "text/html; charset=utf-8", csp
+
     def _json(self, status: int, obj: object) -> None:
         self._send(status, json.dumps(obj).encode(), "application/json", CSP_NONE)
 
@@ -159,7 +162,7 @@ class Handler(BaseHTTPRequestHandler):
             if not ID_RE.fullmatch(m.group(1)):
                 self._json(404, {"error": "not found"})
             elif m.group(2) is None:
-                self.route_shell()
+                self.route_shell(m.group(1))
             else:
                 self.route_page(m.group(1))
         elif route is None:
@@ -176,7 +179,7 @@ class Handler(BaseHTTPRequestHandler):
     # --- routes -------------------------------------------------------------------------------------------
 
     def route_home(self) -> None:
-        self._send(200, HOME, "text/html; charset=utf-8", CSP_NONE)
+        self._send(200, *self._html(*home_page()))
 
     def route_hello(self) -> None:
         try:
@@ -197,8 +200,8 @@ class Handler(BaseHTTPRequestHandler):
             listed = [{"id": k, "name": v[0]} for k, v in reversed(self.app.pages.items())]
         self._json(200, {"pages": listed, "problem": bundle_problem()})
 
-    def route_shell(self) -> None:
-        self._send(200, HOME, "text/html; charset=utf-8", CSP_NONE)
+    def route_shell(self, pid: str) -> None:
+        self._send(200, *self._html(*wrapper_page(pid)))
 
     def route_page(self, pid: str) -> None:
         with self.app.lock:
