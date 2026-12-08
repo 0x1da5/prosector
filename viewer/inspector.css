@@ -2,7 +2,7 @@
    "Theming contract"). Each defaults to the host's token of the same name; when the host has none, to the light
    fallback below, or the dark one under prefers-color-scheme: dark. A host overrides one with any rule on .lm
    (:where() keeps the defaults at zero specificity).
-   Roles differ by text, outline or pattern as well as colour; amber is kept for host-marked anomalies. */
+   Roles differ by text, outline or pattern as well as colour; amber is kept for host-marked inferences. */
 :where(.lm) {
   --lm-mono: var(--mono, ui-monospace, monospace);
   --lm-fg: var(--fg, #1c2330);
@@ -77,7 +77,7 @@
 .lm-break path { fill: none; stroke: var(--lm-fg); stroke-width: 1; }
 .lm-break-gap { fill: var(--lm-panel); }
 
-/* host-marked anomalies (inferences): dashed outline (an inference); the readout's "inferred:" prefix is for screen readers */
+/* host-marked inferences: dashed outline; the readout's "inferred:" prefix is for screen readers */
 .lm-hl { fill: none; stroke: var(--lm-infer-line); stroke-width: 2; stroke-dasharray: 3 2; pointer-events: none; }
 
 .lm-readout { margin: 6px 0 4px; font: 12px var(--lm-mono); color: var(--lm-fg); min-height: 1.5em; overflow-wrap: anywhere; }
@@ -103,7 +103,7 @@
 .lm-limits { margin: 4px 0 0; font-size: 12px; color: var(--lm-muted); }
 .lm-folds { color: var(--lm-fg); }
 .lm-fold { font: 12px var(--lm-mono); background: none; border: 1px solid var(--lm-line); border-radius: 4px; color: inherit; padding: 0 4px; margin: 1px 2px; cursor: pointer; }
-.lm-fold[aria-pressed="true"] { border-color: var(--lm-fg); font-weight: 700; }
+.lm-fold[aria-current="true"] { border-color: var(--lm-fg); font-weight: 700; }
 .lm-fold:focus-visible { outline: 2px solid var(--lm-chip); outline-offset: 1px; }
 /* a group band: adjacent regions too small to draw one by one at this height (it lists them all) */
 .lm-group { fill: var(--lm-bg); stroke: var(--lm-muted); stroke-dasharray: 1 2; }

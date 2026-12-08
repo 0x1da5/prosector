@@ -10,6 +10,6 @@ test('inline onKey and onSelect callbacks settle: no update loop, the key and th
   const renders = await page.evaluate(() => (window as unknown as { hostRenders: number }).hostRenders)
   expect(renders).toBeLessThanOrEqual(3)
   await band(page, 'shdr:2').click()
-  await expect(band(page, 'shdr:2')).toHaveAttribute('aria-pressed', 'true')
+  await expect(band(page, 'shdr:2')).toHaveAttribute('aria-current', 'true')
   expect(errors).toEqual([])
 })

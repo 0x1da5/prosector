@@ -49,5 +49,5 @@ export type LayoutModel = {
   errors: string[]
 }
 
-/** An anomaly the host wants marked on the map. `region` is a region id, or "entry" for the entry marker. */
+/** An inference the host wants marked on the map. `region` is a region id, or "entry" for the entry marker. */
 export type Highlight = { region: string; label: string; title: string }

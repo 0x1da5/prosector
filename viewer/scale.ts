@@ -95,8 +95,8 @@ export function fmtSize(n: bigint | number): string {
 
 export const toHex = (n: bigint | number): string => '0x' + n.toString(16)
 
-/** Plain-words name of a region. `short` drops sizes and uses compact names (narrow maps). */
-/** A region's display name; a name from the file (section, segment type) shows bidi/invisible characters as escapes. */
+/** A region's display name (`short`: compact names for narrow maps); a name from the file (section, segment type)
+ * shows bidi/invisible characters as escapes. */
 export function regionName(r: Region, short = false): string {
   return showInvisible(rawRegionName(r, short))
 }
@@ -459,7 +459,7 @@ function group(bands: Band[], max: number, column: 'file' | 'mem', start: number
  * The ids of the regions the map draws: each with a band of its own, folded into an overlapping band or listed in a
  * group band. A pure function of the model, the same rule layoutBands uses to pick a column's regions (file bytes, or
  * a readable memory range); a region with neither (e.g. a NULL section) has no band. A host uses this to list an
- * anomaly whose region the map cannot show.
+ * host inference whose region the map cannot show.
  */
 export function drawnRegions(model: LayoutModel): Set<string> {
   const out = new Set<string>()
@@ -571,7 +571,7 @@ export function spanCount(model: LayoutModel): number {
  * Whether the map draws an entry marker for this model (in either column). The answer depends only on the model:
  * the marker exists when e_entry lies within the memory column's address breakpoints or inside a LOAD's file-backed
  * bytes, and neither depends on the drawing height, width or minimum band height (those only move the marker's y).
- * A host uses this to list an entry anomaly the map cannot show.
+ * A host uses this to list an inference about the entry that the map cannot show.
  */
 export function entryDrawn(model: LayoutModel): boolean {
   // the same tests layoutBands makes, without laying anything out (a crafted model has tens of thousands of regions)
