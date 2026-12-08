@@ -28,7 +28,7 @@ class BundleMissing(Exception):
     """The viewer's built script is not in the package (a source checkout before `npm run build`)."""
 
 
-def _bundle() -> tuple[str, str]:
+def bundle() -> tuple[str, str]:
     folder = resources.files("prosector") / "_bundle"
     try:
         js = (folder / "report.js").read_text(encoding="utf-8")
@@ -47,7 +47,7 @@ def _bundle() -> tuple[str, str]:
 def bundle_problem() -> str | None:
     """None when the viewer's script can be inlined, else why not."""
     try:
-        _bundle()
+        bundle()
     except BundleMissing as e:
         return str(e)
     return None
@@ -61,7 +61,7 @@ def _json_text(obj: Any) -> str:
     return s
 
 
-def _hash(text: str) -> str:
+def inline_hash(text: str) -> str:
     return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode() + "'"
 
 
@@ -118,13 +118,13 @@ def _listing(model: dict[str, Any], tsv: bytes, cap: int) -> str:
 
 def report(data: bytes, name: str, lines: int | None = None, time_s: float | None = None) -> str:
     """The page for the file `data` (shown as `name`). Same bytes, name and caps: the same page."""
-    js, css = _bundle()
+    js, css = bundle()
     model = layout(data)
     walk = disassemble(data, model, Caps(time_s=time_s))
     cap = LINES if lines is None else max(0, lines)
     name = shown(name)
     title = f"prosector · {name}"
-    csp = f"default-src 'none'; script-src {_hash(js)}; style-src {_hash(css)}; base-uri 'none'; form-action 'none'"
+    csp = f"default-src 'none'; script-src {inline_hash(js)}; style-src {inline_hash(css)}; base-uri 'none'; form-action 'none'"
     sub = f"{len(data):,} bytes · sha256 {hashlib.sha256(data).hexdigest()} · read, never run · prosector {__version__}"
     return f"""<!DOCTYPE html>
 <html lang="en">

@@ -23,7 +23,7 @@ JS, CSS = "window.ok=1", ".x{color:red}"
 @pytest.fixture
 def stub_bundle(monkeypatch: pytest.MonkeyPatch) -> None:
     """A tiny stand-in for the built viewer (the browser tests use the real one)."""
-    monkeypatch.setattr(rep, "_bundle", lambda: (JS, CSS))
+    monkeypatch.setattr(rep, "bundle", lambda: (JS, CSS))
 
 
 def page(**kw: object) -> str:
@@ -83,14 +83,14 @@ def test_cli_writes_the_page_and_says_when_the_viewer_is_not_built(
     f = tmp_path / "a.elf"
     f.write_bytes(build(Spec(code=CODE)))
     out = tmp_path / "a.html"
-    monkeypatch.setattr(rep, "_bundle", lambda: (JS, CSS))
+    monkeypatch.setattr(rep, "bundle", lambda: (JS, CSS))
     assert main(["report", str(f), "-o", str(out)]) == 0
     assert out.read_text().startswith("<!DOCTYPE html>") and "<h1>a.elf</h1>" in out.read_text()
 
     def missing() -> tuple[str, str]:
         raise rep.BundleMissing("the report's viewer script is not built")
 
-    monkeypatch.setattr(rep, "_bundle", missing)
+    monkeypatch.setattr(rep, "bundle", missing)
     assert main(["report", str(f), "-o", str(tmp_path / "b.html")]) == 2
     assert "not built" in capsys.readouterr().err and not (tmp_path / "b.html").exists()
 
@@ -99,7 +99,7 @@ def test_the_built_viewer_inlines_safely() -> None:
     folder = Path(rep.__file__).parent / "_bundle"
     if not (folder / "report.js").exists():
         pytest.skip("the viewer is not built here (npm run build at the repository root)")
-    js, css = rep._bundle()  # pyright: ignore[reportPrivateUsage]
+    js, css = rep.bundle()
     assert "</script" not in js.lower() and "</style" not in css.lower()
     assert "prosectorReport" in js
 
@@ -125,4 +125,4 @@ def test_a_bundle_that_cannot_be_inlined_is_refused(
     (tmp_path / "_bundle" / "report.css").write_text(css)
     monkeypatch.setattr(rep.resources, "files", lambda _: tmp_path)
     with pytest.raises(rep.BundleMissing, match="cannot be inlined"):
-        rep._bundle()  # pyright: ignore[reportPrivateUsage]
+        rep.bundle()

@@ -183,7 +183,7 @@ def test_an_unwritable_report_path_is_said_without_a_traceback(
 ) -> None:
     import prosector.report as rep
 
-    monkeypatch.setattr(rep, "_bundle", lambda: ("", ""))
+    monkeypatch.setattr(rep, "bundle", lambda: ("", ""))
     p = elf(tmp_path)
     for out, why in ((tmp_path / "missing" / "x.html", "No such file or directory"), (tmp_path, "Is a directory")):
         assert main(["report", str(p), "-o", str(out)]) == 2

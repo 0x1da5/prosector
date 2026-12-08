@@ -22,7 +22,7 @@ DATA = build(Spec(code=b"\xe8\x02\x00\x00\x00\xc3\xcc\x90\xc3"))
 
 @pytest.fixture(autouse=True)
 def stub_bundle(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(rep, "_bundle", lambda: ("window.ok=1", ".x{color:red}"))
+    monkeypatch.setattr(rep, "bundle", lambda: ("window.ok=1", ".x{color:red}"))
 
 
 @pytest.fixture
@@ -109,7 +109,7 @@ def test_bundle_missing_is_422_and_listed(client: tuple[App, dict[str, str]], mo
     def boom() -> tuple[str, str]:
         raise rep.BundleMissing("x")
 
-    monkeypatch.setattr(rep, "_bundle", boom)
+    monkeypatch.setattr(rep, "bundle", boom)
     status, out = upload(app, h)
     assert status == 422
     assert out["detail"] == "x"

@@ -1,7 +1,7 @@
 """The two pages `prosector app` serves without data: the home page and the frame around a report.
 
 Both are static; the names and the report text come from fetches that carry the session header, and every name is
-set as text. Each page's inline script and style are allowed by hash (see `report._hash`); the frame's policy also
+set as text. Each page's inline script and style are allowed by hash (see `report.inline_hash`); the frame's policy also
 allows the report page's own script and style, because its `srcdoc` document inherits the frame's policy."""
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import re
 
 from . import report
 
-_hash = report._hash  # pyright: ignore[reportPrivateUsage]  # one hasher for every inline script and style
+inline_hash = report.inline_hash
 ID_RE = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 CSS = """
@@ -164,10 +164,10 @@ def _csp(script: str, style: str, framed: tuple[str, str] | None = None) -> str:
     """The page's policy. For the frame, `framed` is the report page's (script, style) texts, or empty ones."""
     js, css, src = ("", "", "")
     if framed is not None:
-        js, css = (f" {_hash(x)}" if x else "" for x in framed)
+        js, css = (f" {inline_hash(x)}" if x else "" for x in framed)
         src = "; frame-src 'self'"
     return (
-        f"default-src 'none'; script-src {_hash(script)}{js}; style-src {_hash(style)}{css}; "
+        f"default-src 'none'; script-src {inline_hash(script)}{js}; style-src {inline_hash(style)}{css}; "
         f"connect-src 'self'; base-uri 'none'; form-action 'none'{src}; frame-ancestors 'none'"
     )
 
@@ -202,7 +202,7 @@ def wrapper_page(page_id: str) -> tuple[str, str]:
     if not ID_RE.fullmatch(page_id):
         raise ValueError("not a page id")
     try:
-        bundle = report._bundle()  # pyright: ignore[reportPrivateUsage]
+        bundle = report.bundle()
     except report.BundleMissing:  # the frame still serves; its report page will say why it is not there
         bundle = ("", "")
     return WRAPPER.replace("@ID@", html.escape(page_id)), _csp(WRAP_JS, CSS, bundle)
