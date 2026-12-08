@@ -69,7 +69,7 @@ def _parser() -> argparse.ArgumentParser:
         version=f"prosector {__version__} (format-inspector {format_inspector.__version__},"
         f" disassembler {disassembler.__version__})",
     )
-    sub = ap.add_subparsers(dest="cmd", required=True, metavar="{inspect,disasm,report,app}")
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="{inspect,disasm,report,app,desktop-install}")
     ip = sub.add_parser("inspect", help="how the file sits on disk and how a loader would map it")
     ip.add_argument("path")
     ip.add_argument("--json", action="store_true", help="print the format-inspector/layout@1 model instead")
@@ -98,7 +98,22 @@ def _parser() -> argparse.ArgumentParser:
     app.add_argument(
         "--time-budget", type=disassembler_cli.seconds, default=None, help="seconds the walk may take (above 0)"
     )
+    di = sub.add_parser("desktop-install", help="add prosector to the applications menu (this user only)")
+    di.add_argument("--uninstall", action="store_true", help="remove the menu entry and icon")
     return ap
+
+
+def _desktop(args: argparse.Namespace) -> int:
+    from . import desktop
+
+    try:
+        paths = desktop.uninstall() if args.uninstall else desktop.install(desktop.default_exe())
+    except OSError as e:
+        _fail("write", "the menu entry", e.strerror or str(e))
+        return 2
+    for p in paths:
+        print(p)
+    return 0
 
 
 def _app(args: argparse.Namespace) -> int:
@@ -181,6 +196,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "app":
         return _app(args)
+    if args.cmd == "desktop-install":
+        return _desktop(args)
     from .report import BundleMissing, report
 
     if disassembler_cli.same_file(args.output, args.path):
