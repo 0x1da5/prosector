@@ -56,7 +56,10 @@ const el = (tag, cls, text) => {
 const say = (root, ...kids) => root.replaceChildren(...kids);
 const panel = (cls, ...kids) => { const d = el("div", cls); d.append(...kids); return d; };
 const NOSESSION = "Open prosector from its icon (or run `prosector app`).";
-setInterval(() => api("/alive", { method: "POST" }).catch(() => {}), 10000);
+const beat = () => sessionStorage.getItem(S) && api("/alive", { method: "POST" }).catch(() => {});
+setInterval(beat, 10000);  // a hidden tab's timers slow down, so a return to the window beats at once
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && beat());
+addEventListener("pageshow", beat);
 """
 
 HOME_JS = (
@@ -64,7 +67,14 @@ HOME_JS = (
     + """
 const root = $("v");
 const link = (href, text) => Object.assign(el("a", "btn", text), { href });
-const fail = (title, text) => say(root, panel("err", el("h2", "", title), el("p", "", text), link("/", "← another file")));
+const fail = (name, title, text, detail) => say(root, panel("err", el("h2", "", title), el("p", "nm", name), el("p", "", text),
+  el("p", "note", detail || ""), link("/", "← another file")));
+const WORDS = {
+  413: ["This file is larger than 512 MiB", "The app reads files up to 512 MiB. For bigger ones: prosector report <file> -o page.html."],
+  422: ["The report's viewer script is not built.", "This install came from a source checkout without `npm run build`. Install the release wheels (see the README), or run `npm ci && npm run build` in the checkout."],
+  0: ["prosector could not reach its app", "The app may have stopped. Open prosector from its icon again."],
+};
+const crash = ["prosector could not finish this file", "An internal error (a bug, please report it with the file's sha256). The app keeps running."];
 async function hello() {
   const token = location.hash.slice(1);
   if (!token) return;
@@ -75,19 +85,19 @@ async function hello() {
 async function upload(file) {
   say(root, panel("prog", el("span", "spin"), `Reading ${file.name} (${file.size.toLocaleString()} bytes)…`));
   const r = await api("/file", { method: "POST", headers: { "X-File-Name": encodeURIComponent(file.name) }, body: file });
-  const out = await r.json().catch(() => ({ error: "no answer", detail: `status ${r.status}` }));
-  if (!out.id) throw out;
+  const out = await r.json().catch(() => ({}));
+  if (!out.id) throw { status: r.status, detail: out.detail };
   return out.id;
 }
 async function take(files) {
-  let id = null;
+  let id = null, f = null;
   try {
-    for (const f of files) {
-      if (f.size > MAX) return fail("This file is larger than 512 MiB", `${f.name}: the app reads files up to 512 MiB. For bigger ones: prosector report <file> -o page.html`);
+    for (f of files) {
+      if (f.size > MAX) return fail(f.name, ...WORDS[413]);
       id = await upload(f);
     }
   } catch (e) {
-    return fail(e.error || "failed", e.detail || String(e));
+    return fail(f.name, ...(WORDS[e.status || 0] || crash), e.detail);
   }
   if (id) location = "/r/" + id;
 }

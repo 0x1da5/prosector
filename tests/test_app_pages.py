@@ -89,3 +89,10 @@ def test_wrapper_shell_has_no_data(client: tuple[App, dict[str, str]]) -> None:
     assert rep._hash(JS) in hd["Content-Security-Policy"]
     assert 'sandbox="allow-scripts"' in text and "allow-same-origin" not in text
     assert hd["Content-Security-Policy"] == pages.wrapper_page(pid)[1]
+
+
+def test_home_script_words_and_heartbeat() -> None:
+    js = inline(pages.home_page()[0], "script")
+    assert "prosector could not finish this file" in js and "This file is larger than 512 MiB" in js
+    assert 'addEventListener("visibilitychange"' in js and 'addEventListener("pageshow"' in js
+    assert 'addEventListener("visibilitychange"' in inline(pages.wrapper_page("a")[0], "script")
