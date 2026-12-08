@@ -12,7 +12,7 @@
   --lm-line: var(--line, #dfe3ea);
   --lm-chip: var(--chip, #2563eb);
   --lm-perm-x: var(--perm-x, #2563eb);
-  --lm-perm-r: var(--perm-r, #2563eb);
+  --lm-perm-r: var(--perm-r, #0d9488);
   --lm-range-weak: var(--range-weak, #2563eb1f);
   --lm-range-strong: var(--range-strong, #2563eb55);
   --lm-infer: var(--infer, #92400e);
@@ -27,7 +27,7 @@
     --lm-line: var(--line, #2a303b);
     --lm-chip: var(--chip, #6ea0ff);
     --lm-perm-x: var(--perm-x, #6ea0ff);
-    --lm-perm-r: var(--perm-r, #6ea0ff);
+    --lm-perm-r: var(--perm-r, #2dd4bf);
     --lm-range-weak: var(--range-weak, #6ea0ff26);
     --lm-range-strong: var(--range-strong, #6ea0ff66);
     --lm-infer: var(--infer, #fcd34d);
