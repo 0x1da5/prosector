@@ -321,3 +321,15 @@ def test_thumb_it_block_keeps_its_condition_across_decode_chunks() -> None:
     assert got[o + 64][4] == "bxeq"
     assert got[o + 66][4:6] == ["movs", "r0, #1"] and got[o + 68][4] == "bx"
     assert r.model["gaps"] == [{"offset": 0, "size": o}]
+
+
+def test_arm_section_root_takes_the_mode_of_a_thumb_root_at_its_address() -> None:
+    """`.text` starts with Thumb code (`movs r0, #0; bx lr; nop; bx lr`) named by a Thumb symbol; the entry is a
+    Thumb address 4 bytes in. The section root must not decode those bytes as ARM and hide both."""
+    o = CODE_OFF
+    code = bytes.fromhex("0020 7047 00bf 7047")
+    r = disassemble(build(Spec(code=code, machine=40, cls=32, entry=va(o + 4) | 1, symbols=[Sym("f", va(o) | 1)])))
+    got = by_off(r.tsv)
+    assert [got[k][4] for k in sorted(got)] == ["movs", "bx", "nop", "bx"]
+    assert all(x.get("mode") == "thumb" for x in r.model["roots"])
+    assert all(b.get("mode") == "thumb" for b in r.model["blocks"])

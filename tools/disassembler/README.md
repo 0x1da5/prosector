@@ -33,7 +33,7 @@ r.model, r.tsv, r.index
 - **Walk roots** (`roots[]`, `kind`): `entry` (e_entry), `symbol` (FUNC symbols with a nonzero value in `.symtab` and `.dynsym`; the
   name, at most 256 bytes), `init` / `fini` / `preinit` (nonzero pointers in `.init_array`, `.fini_array`,
   `.preinit_array`; a slot left zero for a relocation is not a root), `section` (the start of `.init`, `.fini`,
-  `.plt`, `.text` when executable). A walk root outside the executable bytes is not walked; `errors[]` counts them. At most 4 × the roots cap of array
+  `.plt`, `.text` when executable; on ARM it is walked in the mode of another root at the same address, else as ARM). A walk root outside the executable bytes is not walked; `errors[]` counts them. At most 4 × the roots cap of array
   slots are read (`array_slots` in `limits[]`).
 - **The walk:** a worklist ordered by address. From each start, one instruction after another until an unconditional
   jump, a return, a trap, a byte that does not decode, the end of the mapped range, or an address already decoded.

@@ -8,7 +8,7 @@ range, address). Pure byte reading with `struct`; every read is bounds-checked, 
 from __future__ import annotations
 
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 STT_FUNC = 2
@@ -178,4 +178,11 @@ def find(data: bytes, model: dict[str, Any], *, arm: bool, max_symbols: int, max
             if a is not None and _attr(s, "size"):
                 add(a, "section", cast("str", s.get("name")))
     out.roots.sort(key=lambda r: (r.vaddr, r.kind, r.name or "", r.thumb))
+    if arm:  # a section start carries no mode bit: it takes the mode of the first other root at its address
+        mode: dict[int, bool] = {}
+        for r in out.roots:
+            if r.kind != "section":
+                mode.setdefault(r.vaddr, r.thumb)
+        out.roots = [replace(r, thumb=mode[r.vaddr]) if r.kind == "section" and r.vaddr in mode else r
+                     for r in out.roots]  # fmt: skip
     return out
