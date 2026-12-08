@@ -204,6 +204,18 @@ class Line:
         return shown(f"{self.mnemonic} {self.op_str}".rstrip())
 
 
+def tsv_lines(tsv: bytes) -> Iterator[str]:
+    """The listing's lines one at a time, so a reader that stops early (the report's cap) never decodes or holds the
+    rest; empty lines are skipped."""
+    start, end = 0, len(tsv)
+    while start < end:
+        stop = tsv.find(b"\n", start)
+        stop = end if stop < 0 else stop
+        if stop > start:
+            yield tsv[start:stop].decode("utf-8", "replace")
+        start = stop + 1
+
+
 def disasm_events(model: Model, tsv: bytes) -> Iterator[tuple[str, Any]]:
     """The listing in file-offset order, with a ("label", root) before the line a named walk root starts at and a
     ("gap", gap) where executable bytes were not walked; ("line", Line) otherwise."""
@@ -214,9 +226,7 @@ def disasm_events(model: Model, tsv: bytes) -> Iterator[tuple[str, Any]]:
             labels.setdefault(r["offset"], []).append(r)
     gaps = sorted(model.get("gaps") or [], key=lambda g: g["offset"])
     gi = 0
-    for raw in tsv.decode("utf-8", "replace").splitlines():
-        if not raw:
-            continue
+    for raw in tsv_lines(tsv):
         ln = Line(raw)
         while gi < len(gaps) and gaps[gi]["offset"] < ln.offset:
             yield "gap", gaps[gi]

@@ -198,3 +198,15 @@ def test_meaningless_argument_values_are_refused(tmp_path: Path, capsys: pytest.
             main(argv)
         assert e.value.code == 2 and "must be" in capsys.readouterr().err
     assert run(capsys, main, ["disasm", p, "--time-budget", "0.5"])[0] == 0
+
+
+def test_the_listing_is_read_line_by_line() -> None:
+    from disassembler import disassemble
+
+    from prosector.text import tsv_lines
+
+    tsv = disassemble(build(Spec(code=CODE))).tsv
+    assert tsv and list(tsv_lines(tsv)) == tsv.decode().splitlines()
+    assert list(tsv_lines(b"a\n\nb")) == ["a", "b"] and list(tsv_lines(b"")) == []
+    lines = tsv_lines(b"x\n" + b"\xff" * 10)
+    assert next(lines) == "x" and next(lines) == "�" * 10
