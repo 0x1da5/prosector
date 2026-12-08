@@ -717,7 +717,12 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
     )
   }
 
-  const fileSub = fmtSize(model.file_size)
+  // a column whose spans all got the same height (too many to fit) says it is not to scale
+  const scaleNote = (column: Column) => (lay.toScale?.[column] === false ? 'not to scale' : '')
+  const fileSub = [fmtSize(model.file_size), scaleNote('file')].filter(Boolean).join(' · ')
+  const memLine = [memSub, scaleNote('mem')].filter(Boolean).join(' · ')
+  // a narrow map has no second head line: the note joins the title
+  const narrowHead = (title: string, column: Column) => (scaleNote(column) ? `${title}, ${scaleNote(column)}` : title)
   // without a LOAD nothing is mapped (e.g. ET_REL): the column shows section addresses, not a memory image
   const loaded = model.mappings.length > 0
   const memTitle = loaded ? 'Memory (from headers)' : 'Section addresses (no LOAD: not a memory image)'
@@ -800,11 +805,11 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
 
           <text x={2} y={16} className="lm-head">
             <title>{headTip('File on disk', fileSub)}</title>
-            {fit(narrow ? 'File' : 'File on disk', colW)}
+            {fit(narrow ? narrowHead('File', 'file') : 'File on disk', colW)}
           </text>
           <text x={memX + 2} y={16} className="lm-head">
-            <title>{headTip(memTitle, memSub)}</title>
-            {fit(narrow ? (loaded ? 'Memory' : 'Addresses') : memTitle, colW)}
+            <title>{headTip(memTitle, memLine)}</title>
+            {fit(narrow ? narrowHead(loaded ? 'Memory' : 'Addresses', 'mem') : memTitle, colW)}
           </text>
           {!narrow && (
             <>
@@ -812,7 +817,7 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
                 {fit(fileSub, colW)}
               </text>
               <text x={memX + 2} y={31} className="lm-t dim">
-                {fit(memSub, colW)}
+                {fit(memLine, colW)}
               </text>
             </>
           )}

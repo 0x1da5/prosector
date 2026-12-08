@@ -44,6 +44,9 @@ export type BandLayout = {
   slots: { file: SlotCounts; mem: SlotCounts }
   /** the entry point on each column, null when it falls outside it */
   entry: { fileY: number | null; memY: number | null }
+  /** false for a column whose spans did not fit at the minimum band height: every span was drawn the same height, so
+   * that column is not to scale (heights say nothing about sizes). */
+  toScale?: { file: boolean; mem: boolean }
 }
 
 type LayoutOpts = {
@@ -159,6 +162,8 @@ class ColumnScale {
   readonly bps: bigint[]
   readonly ys: number[]
   readonly compressed: boolean[]
+  /** false when the spans did not fit at the minimum height and all got the same height */
+  readonly toScale: boolean
   private readonly hole: boolean[]
   private readonly lens: bigint[]
   private readonly compPrefix: number[]
@@ -210,8 +215,9 @@ class ColumnScale {
     const nComp = n - open.length
     let compH = COMPRESSED_H
     let avail = heightPx - nComp * compH // px left for the spans drawn to scale
-    if (avail < open.length * minBand) {
-      // not enough room for the minimum: shrink everything evenly so the column still fits
+    this.toScale = avail >= open.length * minBand
+    if (!this.toScale) {
+      // not enough room for the minimum: shrink everything evenly so the column still fits (not to scale)
       const need = open.length * minBand + nComp * compH
       const k = need > 0 ? heightPx / need : 1
       compH *= k
@@ -557,6 +563,7 @@ export function layoutBands(model: LayoutModel, heightPx: number, opts: LayoutOp
     breaks: { file: fileScale.breaks(), mem: memScale.breaks() },
     slots: { file: file.slots, mem: mem.slots },
     entry: { fileY, memY },
+    toScale: { file: fileScale.toScale, mem: memScale.toScale },
   }
 }
 

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { exampleModel } from '../example'
+import { hostileModel } from '../hostileModel'
 import type { LayoutModel, Region } from '../model'
 import { BAND_BUDGET, bandLabel, bandRegions, drawnRegions, entryDrawn, fileExtent, layoutBands, MAX_SLOTS, type Band } from '../scale'
 
@@ -272,4 +273,10 @@ test('fileExtent reads an off-schema offset or size without throwing', () => {
   expect(fileExtent(r(Number.NaN, Infinity))).toEqual([0n, 0n])
   expect(fileExtent(r(-4, 8))).toEqual([0n, 8n])
   expect(fileExtent({ ...r(0, 0), file: null })).toBeNull()
+})
+
+test('a column whose spans cannot fit at the minimum height says it is not to scale', () => {
+  expect(layoutBands(exampleModel, 600, { minBand: 14 }).toScale).toEqual({ file: true, mem: true })
+  const out = layoutBands(hostileModel() as LayoutModel, 8000, { minBand: 14, maxBands: BAND_BUDGET })
+  expect(out.toScale?.file).toBe(false)
 })

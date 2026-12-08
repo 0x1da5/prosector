@@ -106,6 +106,7 @@ test('a crafted 19.5k-region model renders, hovers and clicks inside budget, not
   expect(clickMs).toBeLessThanOrEqual(100)
   const map = page.getByTestId('layout-map')
   await expect(map.locator('.lm-limits')).toContainText('map shows 7000 of 65534 sections')
+  await expect(map.locator('svg text', { hasText: /not to scale/ }).first()).toBeVisible()
   const fileRegions = model.regions.filter((r) => r.file).length
   const listed = await map.locator('svg [data-group][data-column="file"]').evaluateAll((gs) => gs.reduce((n, g) => n + Number(g.getAttribute('data-group')), 0))
   const own = await map.locator('svg [data-region][data-column="file"]:not([data-group])').evaluateAll((gs) =>
