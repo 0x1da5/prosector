@@ -44,6 +44,15 @@ def _bundle() -> tuple[str, str]:
     return js, css
 
 
+def bundle_problem() -> str | None:
+    """None when the viewer's script can be inlined, else why not."""
+    try:
+        _bundle()
+    except BundleMissing as e:
+        return str(e)
+    return None
+
+
 def _json_text(obj: Any) -> str:
     """JSON that stays text inside a script element: no `<`, `>` or `&` (so no `</script>` or `<!--`)."""
     s = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

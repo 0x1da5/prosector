@@ -10,14 +10,27 @@ from __future__ import annotations
 
 import hmac
 import json
+import re
 import secrets
+import sys
 import threading
 import time
+import urllib.parse
+from collections import OrderedDict
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 
+from format_inspector import shown
+
+from .report import BundleMissing, bundle_problem, report
+
 MAX_UPLOAD = 512 * 1024 * 1024
+MAX_PAGES = 8  # report pages held, newest kept
+MAX_PAGES_BYTES = 256 * 1024 * 1024  # and at most this much html
+NAME_MAX = 255
+ID_RE = re.compile(r"[A-Za-z0-9_-]{1,32}")
+PREFIX_RE = re.compile(r"/r/([^/]*)(/page)?")
 HELLO_MAX = 256  # bytes read for the launch token; a longer body is not one
 
 HOME = b"<!DOCTYPE html><title>prosector</title>"
@@ -41,8 +54,11 @@ class App:
         self.launch_token = secrets.token_urlsafe(32)
         self.session = secrets.token_urlsafe(32)
         self.last_seen = time.monotonic()
-        self._lock = threading.Lock()
+        self.lock = threading.Lock()
         self._spent = False
+        self.busy = 0  # uploads being handled (the idle stop never fires while any is)
+        self.pages: OrderedDict[str, tuple[str, str]] = OrderedDict()  # id -> (shown name, page html)
+        self._work = threading.Semaphore(2)
         self._server = Server(self, port)
         self.port: int = self._server.server_address[1]
 
@@ -57,11 +73,25 @@ class App:
 
     def spend(self, token: str) -> bool:
         """True once, for the right launch token; a wrong one spends nothing."""
-        with self._lock:
+        with self.lock:
             if self._spent or not hmac.compare_digest(token.encode(), self.launch_token.encode()):
                 return False
             self._spent = True
             return True
+
+    def add_page(self, name: str, page: str) -> str:
+        pid = secrets.token_urlsafe(9)
+        with self.lock:
+            self.pages[pid] = (name, page)
+            total = sum(len(p) for _, p in self.pages.values())
+            while len(self.pages) > 1 and (len(self.pages) > MAX_PAGES or total > MAX_PAGES_BYTES):
+                _, (_, old) = self.pages.popitem(last=False)
+                total -= len(old)
+        return pid
+
+    def make_page(self, data: bytes, name: str) -> str:
+        with self._work:
+            return report(data, name, self.lines, self.time_s)
 
     def has_session(self, value: str) -> bool:
         return hmac.compare_digest(value.encode(), self.session.encode())
@@ -112,18 +142,30 @@ class Handler(BaseHTTPRequestHandler):
     def _text(self, status: int, text: str) -> None:
         self._send(status, text.encode(), "text/plain; charset=utf-8", CSP_NONE)
 
+    def _json(self, status: int, obj: object) -> None:
+        self._send(status, json.dumps(obj).encode(), "application/json", CSP_NONE)
+
     def _dispatch(self) -> None:
         path = self.path.split("?", 1)[0]
         route = self.routes.get((self.command, path))
+        m = PREFIX_RE.fullmatch(path) if self.command == "GET" else None
+        # /r/<id> is the public shell, /r/<id>/page needs the session
+        public = m.group(2) is None if m else route is not None and route[1]
         # The Host and POST checks come first, for every path, so a foreign page learns nothing.
-        refused = self.app.gate(self, public=route is not None and route[1])
+        refused = self.app.gate(self, public=public)
         if refused is not None:
             self._text(refused, FORBIDDEN)
-            return
-        if route is None:
+        elif m is not None:
+            if not ID_RE.fullmatch(m.group(1)):
+                self._json(404, {"error": "not found"})
+            elif m.group(2) is None:
+                self.route_shell()
+            else:
+                self.route_page(m.group(1))
+        elif route is None:
             self._text(404, "not found")
-            return
-        route[0](self)
+        else:
+            route[0](self)
 
     def do_GET(self) -> None:  # noqa: N802
         self._dispatch()
@@ -151,8 +193,60 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, json.dumps({"session": self.app.session}).encode(), "application/json", CSP_NONE)
 
     def route_pages(self) -> None:
-        body = json.dumps({"pages": [], "problem": None}).encode()
-        self._send(200, body, "application/json", CSP_NONE)
+        with self.app.lock:
+            listed = [{"id": k, "name": v[0]} for k, v in reversed(self.app.pages.items())]
+        self._json(200, {"pages": listed, "problem": bundle_problem()})
+
+    def route_shell(self) -> None:
+        self._send(200, HOME, "text/html; charset=utf-8", CSP_NONE)
+
+    def route_page(self, pid: str) -> None:
+        with self.app.lock:
+            entry = self.app.pages.get(pid)
+        if entry is None:
+            self._json(404, {"error": "not found"})
+            return
+        self._send(200, entry[1].encode(), "text/html; charset=utf-8", "frame-ancestors 'self'")
+
+    def route_file(self) -> None:
+        try:
+            n = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            n = -1
+        if n < 0:
+            self.close_connection = True
+            self._json(411, {"error": "length required", "detail": "the upload names no Content-Length"})
+            return
+        if n > MAX_UPLOAD:
+            self.close_connection = True  # the body is not read
+            self._json(413, {"error": "too large", "detail": f"at most {MAX_UPLOAD} bytes"})
+            return
+        raw = urllib.parse.unquote(self.headers.get("X-File-Name", ""), errors="replace")
+        name = shown(raw.rsplit("/", 1)[-1])[:NAME_MAX] or "file"
+        with self.app.lock:
+            self.app.busy += 1
+        try:
+            data = self.rfile.read(n)
+            if len(data) < n:  # the sender went away
+                self.close_connection = True
+                return
+            try:
+                page = self.app.make_page(data, name)
+            except BundleMissing as e:
+                self._json(422, {"error": "report viewer missing", "detail": str(e)})
+                return
+            except Exception as e:  # a bug must not take the server down
+                print(f"prosector app: report failed: {type(e).__name__}: {shown(str(e))}", file=sys.stderr)
+                self._json(500, {"error": "report failed", "detail": type(e).__name__})
+                return
+            finally:
+                data = b""
+            self._json(200, {"id": self.app.add_page(name, page)})
+        except OSError:  # a timeout or reset while reading
+            self.close_connection = True
+        finally:
+            with self.app.lock:
+                self.app.busy -= 1
 
     def route_alive(self) -> None:
         self.app.last_seen = time.monotonic()
@@ -163,5 +257,6 @@ class Handler(BaseHTTPRequestHandler):
         ("GET", "/"): (route_home, True),
         ("POST", "/hello"): (route_hello, True),
         ("GET", "/pages"): (route_pages, False),
+        ("POST", "/file"): (route_file, False),
         ("POST", "/alive"): (route_alive, False),
     }
