@@ -1,4 +1,3 @@
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineConfig } from '@playwright/test'
 
@@ -7,7 +6,7 @@ import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: '.',
   testMatch: '*.spec.ts',
-  outputDir: join(tmpdir(), 'prosector-report-browser'),
+  outputDir: join(__dirname, '..', '..', 'node_modules', '.cache', 'prosector-report-browser'),
   workers: 1,
   use: { browserName: 'chromium' },
 })

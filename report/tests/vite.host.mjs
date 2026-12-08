@@ -1,6 +1,4 @@
 // Builds host.tsx (a test host around the viewer) into one script for the browser tests: `harness.ts` runs it.
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
@@ -10,7 +8,7 @@ export default {
   logLevel: 'warn',
   define: { 'process.env.NODE_ENV': '"development"' },
   build: {
-    outDir: join(tmpdir(), 'prosector-test-host'),
+    outDir: here('../../node_modules/.cache/prosector-test-host'), // in this checkout: two checkouts never share it
     emptyOutDir: true,
     target: 'es2022',
     minify: false,

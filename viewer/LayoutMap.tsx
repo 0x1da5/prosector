@@ -32,7 +32,8 @@ export type LayoutMapProps = {
   selected?: string | null
   onSelect?: (regionId: string) => void
   /** The map draws no key or how-to hint under itself: the host shows them (`LayoutKey`, e.g. behind a help button).
-   * This reports what the key must list for what the map draws now: grouped bands, a drawn inference outline. */
+   * This reports what the key must list for what the map draws now: grouped bands, a drawn inference outline. It is
+   * called when that changes (the latest callback is used, so an inline one cannot loop), not when the callback does. */
   onKey?: (key: LayoutKeyInfo) => void
   /** 'hover': the readout under the map names only what the pointer or focus is on (and the lists of folded or grouped
    * regions), not the host's selection, for a host that shows the selected region's details itself. Default 'all'. */

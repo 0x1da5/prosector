@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { LayoutModel } from '../../viewer/model'
@@ -37,7 +36,7 @@ export const band = (page: Page, region: string, column: 'file' | 'mem' = 'file'
   page.locator(`[data-testid="layout-map"] [data-region="${region}"][data-column="${column}"]`)
 
 // host.tsx built once per run (vite.host.mjs): the viewer inside a host that passes inline callbacks
-const HOST = join(tmpdir(), 'prosector-test-host')
+const HOST = join(__dirname, '..', '..', 'node_modules', '.cache', 'prosector-test-host') // vite.host.mjs writes it
 let hostBuilt = false
 const VITE = join(__dirname, '..', '..', 'node_modules', 'vite', 'bin', 'vite.js')
 
