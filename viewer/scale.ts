@@ -44,6 +44,9 @@ export type BandLayout = {
   slots: { file: SlotCounts; mem: SlotCounts }
   /** the entry point on each column, null when it falls outside it */
   entry: { fileY: number | null; memY: number | null }
+  /** false for a column whose spans did not fit at the minimum band height: every span was drawn the same height, so
+   * that column is not to scale (heights say nothing about sizes). */
+  toScale?: { file: boolean; mem: boolean }
 }
 
 type LayoutOpts = {
@@ -95,8 +98,8 @@ export function fmtSize(n: bigint | number): string {
 
 export const toHex = (n: bigint | number): string => '0x' + n.toString(16)
 
-/** Plain-words name of a region. `short` drops sizes and uses compact names (narrow maps). */
-/** A region's display name; a name from the file (section, segment type) shows bidi/invisible characters as escapes. */
+/** A region's display name (`short`: compact names for narrow maps); a name from the file (section, segment type)
+ * shows bidi/invisible characters as escapes. */
 export function regionName(r: Region, short = false): string {
   return showInvisible(rawRegionName(r, short))
 }
@@ -142,6 +145,14 @@ type Item = { region: Region; start: bigint; end: bigint }
 
 /** A model integer (file offset/size) as a non-negative BigInt. */
 const big = (n: number): bigint => BigInt(Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0)
+
+/** [start, end) of a region's file bytes as BigInt, null when it has none. An offset or size that is not a
+ * non-negative integer (a hand-built model) is truncated, or read as 0, never thrown on. */
+export function fileExtent(r: Region): [bigint, bigint] | null {
+  if (!r.file) return null
+  const start = big(r.file.offset)
+  return [start, start + big(r.file.size)]
+}
 type Interval = [bigint, bigint]
 
 const isMinor = (r: Region): boolean =>
@@ -151,6 +162,8 @@ class ColumnScale {
   readonly bps: bigint[]
   readonly ys: number[]
   readonly compressed: boolean[]
+  /** false when the spans did not fit at the minimum height and all got the same height */
+  readonly toScale: boolean
   private readonly hole: boolean[]
   private readonly lens: bigint[]
   private readonly compPrefix: number[]
@@ -202,8 +215,9 @@ class ColumnScale {
     const nComp = n - open.length
     let compH = COMPRESSED_H
     let avail = heightPx - nComp * compH // px left for the spans drawn to scale
-    if (avail < open.length * minBand) {
-      // not enough room for the minimum: shrink everything evenly so the column still fits
+    this.toScale = avail >= open.length * minBand
+    if (!this.toScale) {
+      // not enough room for the minimum: shrink everything evenly so the column still fits (not to scale)
       const need = open.length * minBand + nComp * compH
       const k = need > 0 ? heightPx / need : 1
       compH *= k
@@ -459,7 +473,7 @@ function group(bands: Band[], max: number, column: 'file' | 'mem', start: number
  * The ids of the regions the map draws: each with a band of its own, folded into an overlapping band or listed in a
  * group band. A pure function of the model, the same rule layoutBands uses to pick a column's regions (file bytes, or
  * a readable memory range); a region with neither (e.g. a NULL section) has no band. A host uses this to list an
- * anomaly whose region the map cannot show.
+ * host inference whose region the map cannot show.
  */
 export function drawnRegions(model: LayoutModel): Set<string> {
   const out = new Set<string>()
@@ -478,9 +492,9 @@ export function layoutBands(model: LayoutModel, heightPx: number, opts: LayoutOp
   const fileItems: Item[] = []
   const fileContent: Interval[] = []
   for (const r of model.regions) {
-    if (!r.file) continue
-    const start = big(r.file.offset)
-    const it = { region: r, start, end: start + big(r.file.size) }
+    const e = fileExtent(r)
+    if (!e) continue
+    const it = { region: r, start: e[0], end: e[1] }
     fileItems.push(it)
     if (r.kind !== 'gap' && r.kind !== 'page_slack' && r.kind !== 'overlay') fileContent.push([it.start, it.end])
   }
@@ -549,6 +563,7 @@ export function layoutBands(model: LayoutModel, heightPx: number, opts: LayoutOp
     breaks: { file: fileScale.breaks(), mem: memScale.breaks() },
     slots: { file: file.slots, mem: mem.slots },
     entry: { fileY, memY },
+    toScale: { file: fileScale.toScale, mem: memScale.toScale },
   }
 }
 
@@ -571,7 +586,7 @@ export function spanCount(model: LayoutModel): number {
  * Whether the map draws an entry marker for this model (in either column). The answer depends only on the model:
  * the marker exists when e_entry lies within the memory column's address breakpoints or inside a LOAD's file-backed
  * bytes, and neither depends on the drawing height, width or minimum band height (those only move the marker's y).
- * A host uses this to list an entry anomaly the map cannot show.
+ * A host uses this to list an inference about the entry that the map cannot show.
  */
 export function entryDrawn(model: LayoutModel): boolean {
   // the same tests layoutBands makes, without laying anything out (a crafted model has tens of thousands of regions)

@@ -5,6 +5,7 @@ import {
   BAND_BUDGET,
   bandLabel,
   bandRegions,
+  fileExtent,
   fmtSize,
   hex,
   layoutBands,
@@ -18,14 +19,14 @@ import {
 } from './scale'
 
 // A disk ↔ memory map of an ELF file's layout model: file column left, memory column right, connectors from
-// each LOAD's file bytes to where they land in memory. Draws facts only; anomalies arrive from the host as
+// each LOAD's file bytes to where they land in memory. Draws facts only; inferences arrive from the host as
 // `highlights` and are drawn as a dashed outline + tooltip ("inferred: …"). Imports nothing outside this folder.
 //
 // Crafted headers can declare tens of thousands of regions. The map draws at most BAND_BUDGET bands per column (runs
 // of adjacent bands too small to draw one by one become one "N regions" group band that lists them all), the band
 // layer is memoised so a hover re-renders only the readout, and pointer/focus events go through one delegated handler.
 
-type LayoutMapProps = {
+export type LayoutMapProps = {
   model: LayoutModel
   highlights?: Highlight[]
   selected?: string | null
@@ -88,10 +89,13 @@ const LINK_PATHS = 256 // above this many LOAD connectors, the unselected ones a
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 
+/** `text` cut to `width` px (an estimate: wide glyphs take more, so band labels are also clipped to their band). */
 function fit(text: string, width: number): string {
   const n = Math.floor((width - 8) / CHAR_W)
   if (n <= 0) return ''
-  return text.length <= n ? text : n <= 1 ? '' : text.slice(0, n - 1) + '…'
+  if (text.length <= n) return text
+  const cps = Array.from(text) // by code point: a surrogate pair is never split
+  return cps.length <= n ? text : n <= 1 ? '' : cps.slice(0, n - 1).join('') + '…'
 }
 
 /** Visual role of a region; each role also differs by text, outline or pattern, never colour alone. */
@@ -124,14 +128,17 @@ const PATTERNED = new Set(['gap', 'slack', 'overlay', 'zero'])
 
 /** [start, end) of a region in one column; null when it has none there. */
 function extent(r: Region, column: Column): [bigint, bigint] | null {
-  if (column === 'file') return r.file ? [BigInt(r.file.offset), BigInt(r.file.offset + r.file.size)] : null
+  if (column === 'file') return fileExtent(r)
   const a = hex(r.mem?.addr)
   const s = hex(r.mem?.size)
   return a === null || s === null ? null : [a, a + s]
 }
 
+/** A span's [start, end) in hex. A crafted header's addr + size can pass the end of the 64-bit space: then it says so. */
+const hexSpan = (a: bigint, b: bigint): string => `${toHex(a)}–${toHex(b)}${b > 1n << 64n ? ' (past 2^64)' : ''}`
+
 const spanText = (column: Column, a: bigint, b: bigint): string =>
-  `${column === 'file' ? 'file' : 'memory'} ${toHex(a)}–${toHex(b)} (${fmtSize(b - a)})`
+  `${column === 'file' ? 'file' : 'memory'} ${hexSpan(a, b)} (${fmtSize(b - a)})`
 
 function rangeText(r: Region, column: Column): string {
   const e = extent(r, column)
@@ -148,18 +155,20 @@ function details(r: Region): string {
   return parts.filter(Boolean).join(' · ')
 }
 
-/** The span a group band's regions cover in its column (facts: the lowest start and the highest end). */
-function groupSpan(ids: string[], byId: Map<string, Region>, column: Column): string {
-  let lo: bigint | null = null
-  let hi: bigint | null = null
-  for (const id of ids) {
-    const r = byId.get(id)
+/** The lowest start and the highest end of some regions in one column; null when none has a range there. */
+function bounds(regions: Iterable<Region | undefined>, column: Column): [bigint, bigint] | null {
+  let out: [bigint, bigint] | null = null
+  for (const r of regions) {
     const e = r ? extent(r, column) : null
-    if (!e) continue
-    if (lo === null || e[0] < lo) lo = e[0]
-    if (hi === null || e[1] > hi) hi = e[1]
+    if (e) out = out ? [e[0] < out[0] ? e[0] : out[0], e[1] > out[1] ? e[1] : out[1]] : e
   }
-  return lo === null || hi === null ? '' : spanText(column, lo, hi)
+  return out
+}
+
+/** The span a group band's regions cover in its column. */
+function groupSpan(ids: string[], byId: Map<string, Region>, column: Column): string {
+  const b = bounds(ids.map((id) => byId.get(id)), column)
+  return b ? spanText(column, b[0], b[1]) : ''
 }
 
 type Geo = { x: number; w: number }
@@ -236,7 +245,7 @@ function listText(ids: string[], byId: Map<string, Region>, lead: string): strin
 
 const NO_MARKS: Highlight[] = []
 
-const anomalyAria = (n: number) => (n ? `, ${n} anomal${n > 1 ? 'ies' : 'y'}, inferred` : '')
+const inferredAria = (hl: Highlight[]) => (hl.length ? `, ${hl.map(markText).join('; ')}` : '')
 
 type BandProps = { b: Band; column: Column; x: number; w: number; hl: Highlight[]; sel: boolean; ctx: Ctx }
 
@@ -262,7 +271,7 @@ const BandView = memo(function BandView({ b, column, x, w, hl, sel, ctx }: BandP
       ...hl.map(markText),
       listText(ids, byId, 'click to list them'),
     ].join('\n')
-    aria = `${ids.length} regions grouped, ${span}${anomalyAria(hl.length)}`
+    aria = `${ids.length} regions grouped${span ? `, ${span}` : ''}${inferredAria(hl)}`
     lines = [narrow ? `${ids.length}` : b.label]
   } else {
     tip = [
@@ -271,7 +280,7 @@ const BandView = memo(function BandView({ b, column, x, w, hl, sel, ctx }: BandP
       ...hl.map(markText),
       ...(folded.length ? [listText(folded, byId, `+${folded.length} overlapping`)] : []),
     ].join('\n')
-    aria = `${regionName(reg)}, ${rangeText(reg, column)}${reg.perms ? `, ${reg.perms}` : ''}${anomalyAria(hl.length)}`
+    aria = `${regionName(reg)}, ${rangeText(reg, column)}${reg.perms ? `, ${reg.perms}` : ''}${inferredAria(hl)}`
     if (rl === 'load') {
       const type = typeof reg.attrs.type === 'string' ? reg.attrs.type : 'LOAD'
       const perms = reg.perms ?? ''
@@ -294,8 +303,8 @@ const BandView = memo(function BandView({ b, column, x, w, hl, sel, ctx }: BandP
     if (!narrow && room > lines.length) lines = [`+${folded.length} overlapping`, ...lines]
     else lines = [`+${folded.length} ${lines[0] ?? ''}`.trim(), ...lines.slice(1)]
   }
-  const textX = x + 4
-  const textY0 = h < LINE * 2 ? y + h / 2 + 4 : y + 12
+  // label baselines inside the band, high enough that an underscore clears the band's lower edge
+  const textY0 = h < LINE * 2 ? h / 2 + 3 : 11
   const dim = rl === 'noload' || PATTERNED.has(rl)
 
   return (
@@ -304,7 +313,7 @@ const BandView = memo(function BandView({ b, column, x, w, hl, sel, ctx }: BandP
       role="button"
       tabIndex={0}
       aria-label={aria}
-      aria-pressed={sel}
+      aria-current={sel || undefined}
       data-hit={b.id}
       data-region={b.id}
       data-column={column}
@@ -328,19 +337,24 @@ const BandView = memo(function BandView({ b, column, x, w, hl, sel, ctx }: BandP
           )}
         </>
       )}
-      {lines.slice(0, room).flatMap((t, i) => {
-        const s = fit(t, w)
-        if (!s) return []
-        const tx = textX
-        const ty = textY0 + i * LINE
-        const text = (
-          <text key={`t${i}`} x={tx} y={ty} className={`lm-t${dim ? ' dim' : ''}`}>
-            {s}
-          </text>
-        )
-        // patterned bands get a plain backing so the label stays readable
-        return PATTERNED.has(rl) ? [<rect key={`b${i}`} x={tx - 2} y={ty - 10} width={s.length * CHAR_W + 4} height={13} className="lm-tbg" />, text] : [text]
-      })}
+      {room > 0 && (
+        // the labels, clipped to the band: a name of wide glyphs never paints over another band
+        <svg x={x} y={y} width={Math.max(0, w)} height={h} overflow="hidden">
+          {lines.slice(0, room).flatMap((t, i) => {
+            const s = fit(t, w)
+            if (!s) return []
+            const ty = textY0 + i * LINE
+            const text = (
+              <text key={`t${i}`} x={4} y={ty} className={`lm-t${dim ? ' dim' : ''}`}>
+                {s}
+              </text>
+            )
+            // patterned bands get a plain backing so the label stays readable
+            const tw = Array.from(s).length * CHAR_W + 4
+            return PATTERNED.has(rl) ? [<rect key={`b${i}`} x={2} y={ty - 10} width={tw} height={13} className="lm-tbg" />, text] : [text]
+          })}
+        </svg>
+      )}
       {hl.length > 0 && (
         <rect x={x + 1.5} y={y + 1} width={Math.max(0, w - 3)} height={Math.max(1, h - 2)} className="lm-hl" />
       )}
@@ -365,7 +379,7 @@ function RegionList({
   return (
     <>
       {ids.slice(0, n).map((id) => (
-        <button key={id} type="button" className="lm-fold" aria-pressed={selected === id} onClick={() => onPick(id)}>
+        <button key={id} type="button" className="lm-fold" aria-current={selected === id || undefined} onClick={() => onPick(id)}>
           {nameOf(byId, id)}
         </button>
       ))}
@@ -433,7 +447,16 @@ const noHover = (): boolean => typeof window !== 'undefined' && !!window.matchMe
 const hitEl = (e: SyntheticEvent): Element | null => (e.target as Element | null)?.closest?.('[data-hit]') ?? null
 const hitOf = (e: SyntheticEvent): string | null => hitEl(e)?.getAttribute('data-hit') ?? null
 
-export function LayoutMap({ model, highlights = [], selected = null, onSelect, onKey, readout: readoutMode = 'all' }: LayoutMapProps): JSX.Element {
+/** A ref holding the latest value: a host's callback may change every render, and no effect or memo depends on it. */
+function useLatest<T>(value: T) {
+  const ref = useRef(value)
+  useLayoutEffect(() => {
+    ref.current = value
+  })
+  return ref
+}
+
+export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSelect, onKey, readout: readoutMode = 'all' }: LayoutMapProps): JSX.Element {
   const wrap = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [hover, setHover] = useState<string | null>(null)
@@ -448,11 +471,8 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
     if (pick !== null && !keep) setPick(null)
   }
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
-  // the host's callback may change every render; the memoised band layer never depends on it
-  const onSelectRef = useRef(onSelect)
-  useLayoutEffect(() => {
-    onSelectRef.current = onSelect
-  })
+  const onSelectRef = useLatest(onSelect)
+  const onKeyRef = useLatest(onKey)
 
   useLayoutEffect(() => {
     const el = wrap.current
@@ -488,17 +508,14 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
   const W = width
   const gutter = clamp(W * 0.14, 34, 140)
   const colW = Math.max(40, (W - gutter) / 2)
-  const fileX = 0
-  const memX = colW + gutter
+  const memX = colW + gutter // the file column starts at x 0 and ends at colW
   const H = HEAD + colH + FOOT
-  const x1 = colW
-  const x2 = memX
 
   // bands with their geometry and highlights: recomputed only when the model, the drawing size or the highlights change
   const specs = useMemo(() => {
     const out: { b: Band; column: Column; x: number; w: number; hl: Highlight[] }[] = []
     const cols: [Column, Band[], (b: Band) => Geo][] = [
-      ['file', lay.file, lanes('file', fileX, colW, lay.slots.file)],
+      ['file', lay.file, lanes('file', 0, colW, lay.slots.file)],
       ['mem', lay.mem, lanes('mem', memX, colW, lay.slots.mem)],
     ]
     for (const [column, bands, geo] of cols)
@@ -536,18 +553,18 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
           key={`link-${l.segment}`}
           className={`lm-link${selected === l.segment ? ' sel' : ''}`}
           data-link={l.segment}
-          d={linkPath(l, HEAD, x1, x2)}
+          d={linkPath(l, HEAD, colW, memX)}
         />
       ))
     // thousands of LOADs (crafted headers): one path for the connectors, the selected one on top
     const sel = lay.links.find((l) => l.segment === selected)
     return (
       <>
-        <path className="lm-link" data-links={lay.links.length} d={lay.links.map((l) => linkPath(l, HEAD, x1, x2)).join(' ')} />
-        {sel && <path className="lm-link sel" data-link={sel.segment} d={linkPath(sel, HEAD, x1, x2)} />}
+        <path className="lm-link" data-links={lay.links.length} d={lay.links.map((l) => linkPath(l, HEAD, colW, memX)).join(' ')} />
+        {sel && <path className="lm-link sel" data-link={sel.segment} d={linkPath(sel, HEAD, colW, memX)} />}
       </>
     )
-  }, [width, lay, selected, HEAD, x1, x2])
+  }, [width, lay, selected, HEAD, colW, memX])
   const linkOf = useMemo(() => new Map(lay.links.map((l) => [l.segment, l])), [lay])
   const hoverLink = hover && hover !== selected ? linkOf.get(hover) : undefined
 
@@ -568,7 +585,7 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
       )
     }
     return (['file', 'mem'] as const).flatMap((column) => {
-      const x0 = column === 'file' ? fileX : memX
+      const x0 = column === 'file' ? 0 : memX
       return lay.breaks[column].map((k, i) => {
         // in the lower part of the compressed span, clear of the band label on its first line
         const y = HEAD + k.y + Math.max(k.h / 2, k.h - 6)
@@ -585,16 +602,9 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
     })
   }, [width, lay, HEAD, narrow, colW, memX])
 
-  const memBounds = useMemo(() => {
-    let lo: bigint | null = null
-    let hi: bigint | null = null
-    for (const r of model.regions) {
-      const e = extent(r, 'mem')
-      if (!e) continue
-      if (lo === null || e[0] < lo) lo = e[0]
-      if (hi === null || e[1] > hi) hi = e[1]
-    }
-    return lo === null || hi === null ? null : `${toHex(lo)}–${toHex(hi)}`
+  const memSub = useMemo(() => {
+    const b = bounds(model.regions, 'mem')
+    return b ? hexSpan(b[0], b[1]) : ''
   }, [model])
 
   // legend shows the dashed outline only when a highlight was actually drawn (an id without a band is listed by the host)
@@ -618,8 +628,8 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
   const anyDrawn = highlights.some((h) => drawnIds.has(h.region))
   const grouped = groups.bands > 0
   useLayoutEffect(() => {
-    onKey?.({ grouped, inferred: anyDrawn })
-  }, [onKey, grouped, anyDrawn])
+    onKeyRef.current?.({ grouped, inferred: anyDrawn })
+  }, [onKeyRef, grouped, anyDrawn])
 
   const errors = model.errors ?? []
   const limits = model.limits ?? []
@@ -684,8 +694,8 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
   function entryMark(column: Column, yy: number | null) {
     if (yy === null) return null
     const y = HEAD + yy
-    const x0 = column === 'file' ? fileX : memX
-    const edge = column === 'file' ? x1 : x2
+    const x0 = column === 'file' ? 0 : memX
+    const edge = column === 'file' ? colW : memX
     const dir = column === 'file' ? 1 : -1
     const tri = `M${edge},${y} L${edge + dir * 9},${y - 5} L${edge + dir * 9},${y + 5} Z`
     const showText = gutter >= 96
@@ -715,18 +725,22 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
     )
   }
 
-  const fileHead = narrow ? 'File' : 'File on disk'
-  const fileSub = fmtSize(model.file_size)
-  // without a LOAD nothing is mapped (e.g. ET_REL): the column shows section addresses, not a memory image
+  // a column whose spans all got the same height (too many to fit) says it is not to scale
+  const scaleNote = (column: Column) => (lay.toScale?.[column] === false ? 'not to scale' : '')
+  const fileSub = [fmtSize(model.file_size), scaleNote('file')].filter(Boolean).join(' · ')
+  const memLine = [memSub, scaleNote('mem')].filter(Boolean).join(' · ')
+  // a narrow map has no second head line: the note joins the title
+  const narrowHead = (title: string, column: Column) => (scaleNote(column) ? `${title}, ${scaleNote(column)}` : title)
+  // the model has no loader mappings (no LOAD read, e.g. ET_REL or a cut-off table): the column shows section addresses
   const loaded = model.mappings.length > 0
-  const memHead = narrow ? (loaded ? 'Memory' : 'Addresses') : loaded ? 'Memory (from headers)' : 'Section addresses (no LOAD: not a memory image)'
-  const memSub = memBounds ?? ''
+  const memTitle = loaded ? 'Memory (from headers)' : 'Section addresses (no loader mappings)'
   const headTip = (title: string, sub: string) => (sub ? `${title} · ${sub}` : title)
 
   // readout: hovered/focused first, else the entry or a group band if picked last, else the host's selection
   // (a host that does not echo `selected` back still gets the last pick, so a tap on a phone shows its details)
   const entryPinned = pick === 'entry' && (selected === null || selected === (model.entry_region ?? null))
-  const groupPinned = pick !== null && !!bandById.get(pick)?.members
+  const pickedGroup = pick !== null ? bandById.get(pick)?.members : undefined
+  const groupPinned = !!pickedGroup
   const shown = hover ?? (entryPinned ? 'entry' : groupPinned ? pick : (selected ?? (pick !== 'entry' ? pick : null)))
   const shownAsBand = shown ? bandById.get(shown) : undefined
   const shownGroup = shownAsBand?.members ? shownAsBand : undefined
@@ -758,6 +772,10 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
     else if (shownBand?.folded?.length)
       readout.push({ text: `+${shownBand.folded.length} overlapping:`, list: { key: shownBand.id, ids: shownBand.folded } })
   }
+
+  // announced to screen readers on a pick only (focus already speaks each band; a hover says nothing)
+  const picked = pick !== null ? byId.get(pick) : undefined
+  const announce = pick === 'entry' ? 'entry point picked' : pickedGroup ? `${pickedGroup.length} regions listed under the map` : picked ? `${regionName(picked)} selected` : ''
 
   const focusRing = ring ? specByKey.get(ring) : undefined
   const bandCount = lay.file.length + lay.mem.length
@@ -798,21 +816,21 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
             </pattern>
           </defs>
 
-          <text x={fileX + 2} y={16} className="lm-head">
-            <title>{headTip(fileHead === 'File' ? 'File on disk' : fileHead, fileSub)}</title>
-            {fit(fileHead, colW)}
+          <text x={2} y={16} className="lm-head">
+            <title>{headTip('File on disk', fileSub)}</title>
+            {fit(narrow ? narrowHead('File', 'file') : 'File on disk', colW)}
           </text>
           <text x={memX + 2} y={16} className="lm-head">
-            <title>{headTip(loaded ? 'Memory (from headers)' : 'Section addresses (no LOAD: not a memory image)', memSub)}</title>
-            {fit(memHead, colW)}
+            <title>{headTip(memTitle, memLine)}</title>
+            {fit(narrow ? narrowHead(loaded ? 'Memory' : 'Addresses', 'mem') : memTitle, colW)}
           </text>
           {!narrow && (
             <>
-              <text x={fileX + 2} y={31} className="lm-t dim">
+              <text x={2} y={31} className="lm-t dim">
                 {fit(fileSub, colW)}
               </text>
               <text x={memX + 2} y={31} className="lm-t dim">
-                {fit(memSub, colW)}
+                {fit(memLine, colW)}
               </text>
             </>
           )}
@@ -823,7 +841,7 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
           )}
 
           {linkLayer}
-          {hoverLink && <path className="lm-link sel" data-link-hover={hoverLink.segment} d={linkPath(hoverLink, HEAD, x1, x2)} />}
+          {hoverLink && <path className="lm-link sel" data-link-hover={hoverLink.segment} d={linkPath(hoverLink, HEAD, colW, memX)} />}
 
           <g className="lm-bands" {...events}>
             {bandLayer}
@@ -842,7 +860,10 @@ export function LayoutMap({ model, highlights = [], selected = null, onSelect, o
           )}
         </svg>
       )}
-      <div className="lm-readout" aria-live="polite">
+      <p className="lm-sr" role="status">
+        {announce}
+      </p>
+      <div className="lm-readout">
         {readout.length ? (
           readout.map((l, i) =>
             l.list ? (

@@ -2,8 +2,9 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { exampleModel } from '../example'
+import { hostileModel } from '../hostileModel'
 import type { LayoutModel, Region } from '../model'
-import { BAND_BUDGET, bandLabel, bandRegions, drawnRegions, entryDrawn, layoutBands, MAX_SLOTS, type Band } from '../scale'
+import { BAND_BUDGET, bandLabel, bandRegions, drawnRegions, entryDrawn, fileExtent, layoutBands, MAX_SLOTS, type Band } from '../scale'
 
 // Node-side unit tests of the format inspector's layout math (../scale.ts).
 
@@ -263,4 +264,19 @@ test('entryDrawn agrees with layoutBands for entries in, between and outside the
       const at = layoutBands(m, 600).entry
       expect(entryDrawn(m), `entry ${e}`).toBe(at.fileY !== null || at.memY !== null)
     }
+})
+
+test('fileExtent reads an off-schema offset or size without throwing', () => {
+  const r = (offset: number, size: number): Region => ({ id: 'x', kind: 'gap', name: '', file: { offset, size }, mem: null, perms: null, attrs: {} })
+  expect(fileExtent(r(16, 8))).toEqual([16n, 24n])
+  expect(fileExtent(r(1.5, 2.9))).toEqual([1n, 3n])
+  expect(fileExtent(r(Number.NaN, Infinity))).toEqual([0n, 0n])
+  expect(fileExtent(r(-4, 8))).toEqual([0n, 8n])
+  expect(fileExtent({ ...r(0, 0), file: null })).toBeNull()
+})
+
+test('a column whose spans cannot fit at the minimum height says it is not to scale', () => {
+  expect(layoutBands(exampleModel, 600, { minBand: 14 }).toScale).toEqual({ file: true, mem: true })
+  const out = layoutBands(hostileModel() as LayoutModel, 8000, { minBand: 14, maxBands: BAND_BUDGET })
+  expect(out.toScale?.file).toBe(false)
 })

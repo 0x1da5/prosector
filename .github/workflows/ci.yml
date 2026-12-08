@@ -43,6 +43,7 @@ jobs:
 
   viewer:
     # the viewer and the report page: lint, types, the build, the unit tests and the browser tests on the harness page
+    # and on a real page (report/tests/page.spec.ts writes it with `uv run prosector report`, hence uv here)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -50,6 +51,11 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: uv sync --locked
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run lint
