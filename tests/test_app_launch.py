@@ -357,7 +357,8 @@ def test_no_launch_page_exits_2(capsys: pytest.CaptureFixture[str], monkeypatch:
 
     monkeypatch.setattr(launch, "make_launch_page", full)
     assert cli.main(["app", "--no-browser"]) == 2
-    assert capsys.readouterr().err.startswith("prosector: cannot write the launch page")
+    # the last line: a checkout without a built bundle says that first
+    assert capsys.readouterr().err.splitlines()[-1].startswith("prosector: cannot write the launch page")
 
 
 def test_sigterm_cleans_up(monkeypatch: pytest.MonkeyPatch) -> None:
