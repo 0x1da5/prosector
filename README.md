@@ -60,7 +60,7 @@ prosector report a.out -o a.html           # one HTML page: the layout map and t
   invisible characters are written as `\x..` / `\u....` escapes, so a name cannot drive your terminal or reorder
   what you read.
 - A path that cannot be read, or is not a regular file (a directory, FIFO or device is never read), exits 2, and so
-  does an output file that cannot be written. A file that is not ELF is said so and exits 0.
+  does an output file that cannot be written or names the input file. A file that is not ELF is said so and exits 0.
 
 ### The report page
 One file with everything inline. It loads nothing: its Content-Security-Policy allows no request and runs only its own
