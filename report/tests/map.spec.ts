@@ -25,7 +25,7 @@ test('a click or Enter selects a band and the readout names it', async ({ page }
   await openMap(page, exampleModel)
   const readout = page.getByTestId('layout-map').locator('.lm-readout')
   await band(page, 'shdr:1').click()
-  await expect(band(page, 'shdr:1')).toHaveAttribute('aria-current', 'true')
+  await expect(band(page, 'shdr:1')).toHaveAttribute('aria-pressed', 'true')
   await expect(readout).toContainText('.text')
   // a pick is announced in a short status line; the readout itself is not a live region (hovers say nothing)
   const status = page.getByTestId('layout-map').getByRole('status')
@@ -35,8 +35,8 @@ test('a click or Enter selects a band and the readout names it', async ({ page }
   await expect(status).toHaveText('.text selected')
   await band(page, 'shdr:2').focus()
   await page.keyboard.press('Enter')
-  await expect(band(page, 'shdr:2')).toHaveAttribute('aria-current', 'true')
-  await expect(band(page, 'shdr:1')).not.toHaveAttribute('aria-current')
+  await expect(band(page, 'shdr:2')).toHaveAttribute('aria-pressed', 'true')
+  await expect(band(page, 'shdr:1')).toHaveAttribute('aria-pressed', 'false')
 })
 
 test('without loader mappings the memory column is headed by the fact', async ({ page }) => {

@@ -106,7 +106,7 @@
 .lm-limits { margin: 4px 0 0; font-size: 12px; color: var(--lm-muted); }
 .lm-folds { color: var(--lm-fg); }
 .lm-fold { font: 12px var(--lm-mono); background: none; border: 1px solid var(--lm-line); border-radius: 4px; color: inherit; padding: 0 4px; margin: 1px 2px; cursor: pointer; }
-.lm-fold[aria-current="true"] { border-color: var(--lm-fg); font-weight: 700; }
+.lm-fold[aria-pressed="true"] { border-color: var(--lm-fg); font-weight: 700; }
 .lm-fold:focus-visible { outline: 2px solid var(--lm-chip); outline-offset: 1px; }
 /* a group band: adjacent regions too small to draw one by one at this height (it lists them all) */
 .lm-group { fill: var(--lm-bg); stroke: var(--lm-muted); stroke-dasharray: 1 2; }

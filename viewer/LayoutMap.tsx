@@ -313,7 +313,7 @@ const BandView = memo(function BandView({ b, column, x, w, hl, sel, ctx }: BandP
       role="button"
       tabIndex={0}
       aria-label={aria}
-      aria-current={sel || undefined}
+      aria-pressed={sel}
       data-hit={b.id}
       data-region={b.id}
       data-column={column}
@@ -379,7 +379,7 @@ function RegionList({
   return (
     <>
       {ids.slice(0, n).map((id) => (
-        <button key={id} type="button" className="lm-fold" aria-current={selected === id || undefined} onClick={() => onPick(id)}>
+        <button key={id} type="button" className="lm-fold" aria-pressed={selected === id} onClick={() => onPick(id)}>
           {nameOf(byId, id)}
         </button>
       ))}
