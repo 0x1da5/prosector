@@ -33,15 +33,14 @@ def call(
         c.close()
 
 
-def hello(app: App, token: str | None = None) -> tuple[int, http.client.HTTPMessage]:
-    status, headers, _ = call(app, "POST", "/hello", MARK, (token or app.launch_token).encode())
-    return status, headers
+def hello(app: App, token: str | None = None) -> tuple[int, http.client.HTTPMessage, bytes]:
+    return call(app, "POST", "/hello", MARK, (token or app.launch_token).encode())
 
 
-def cookie(app: App) -> dict[str, str]:
-    status, headers = hello(app)
-    assert status == 204
-    return {"Cookie": headers["Set-Cookie"].split(";")[0]}
+def session(app: App) -> dict[str, str]:
+    status, _, body = hello(app)
+    assert status == 200
+    return {"X-Prosector-Session": json.loads(body)["session"]}
 
 
 def test_home_is_public_and_carries_headers(app: App) -> None:
@@ -59,27 +58,27 @@ def test_bad_host_is_refused(app: App) -> None:
     assert call(app, "GET", "/", {"Host": f"localhost:{app.port}"})[0] == 200
 
 
-def test_no_cookie_is_refused(app: App) -> None:
+def test_no_session_is_refused(app: App) -> None:
     assert call(app, "GET", "/pages")[0] == 403
     assert call(app, "POST", "/alive", MARK)[0] == 403
 
 
 def test_hello_spends_the_launch_token(app: App) -> None:
-    status, h = hello(app)
-    assert status == 204
-    c = h["Set-Cookie"]
-    assert c.startswith(f"prosector-{app.port}=")
-    assert "HttpOnly" in c and "SameSite=Strict" in c and "Path=/" in c
+    status, h, body = hello(app)
+    assert status == 200
+    assert json.loads(body) == {"session": app.session}
+    assert len(app.session) >= 43
+    assert h["Set-Cookie"] is None
     assert hello(app)[0] == 403
 
 
 def test_wrong_launch_token_is_refused(app: App) -> None:
     assert hello(app, "x" * 43)[0] == 403
-    assert hello(app)[0] == 204
+    assert hello(app)[0] == 200
 
 
 def test_post_needs_marker_and_origin(app: App) -> None:
-    ck = cookie(app)
+    ck = session(app)
     assert call(app, "POST", "/alive", ck)[0] == 403
     assert call(app, "POST", "/alive", {**ck, **MARK, "Origin": "http://evil.example"})[0] == 403
     ok = {**ck, **MARK, "Origin": f"http://127.0.0.1:{app.port}"}
@@ -88,8 +87,8 @@ def test_post_needs_marker_and_origin(app: App) -> None:
     assert app.last_seen >= before
 
 
-def test_cookie_opens_pages(app: App) -> None:
-    status, h, body = call(app, "GET", "/pages", cookie(app))
+def test_session_opens_pages(app: App) -> None:
+    status, h, body = call(app, "GET", "/pages", session(app))
     assert status == 200
     assert h["Content-Type"].startswith("application/json")
     data = json.loads(body)
@@ -97,5 +96,14 @@ def test_cookie_opens_pages(app: App) -> None:
     assert data["problem"] is None or isinstance(data["problem"], str)
 
 
-def test_wrong_cookie_is_refused(app: App) -> None:
-    assert call(app, "GET", "/pages", {"Cookie": f"prosector-{app.port}=nope"})[0] == 403
+def test_wrong_session_is_refused(app: App) -> None:
+    assert call(app, "GET", "/pages", {"X-Prosector-Session": "nope"})[0] == 403
+
+
+@pytest.mark.parametrize("method", ["pages", "alive", "hello", "home", "route_pages", "PAGES"])
+def test_route_names_are_not_methods(app: App, method: str) -> None:
+    before = app.last_seen
+    status, _, body = call(app, method, "/", {"Host": "evil.example"})
+    assert not 200 <= status < 300
+    assert b"problem" not in body
+    assert app.last_seen == before

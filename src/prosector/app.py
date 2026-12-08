@@ -1,7 +1,8 @@
 """`prosector app`: a local server on 127.0.0.1 that shows the report page for a file dropped on it.
 
 Only the browser window the launcher opened may use it: the launch token (single use) is traded for a session
-cookie at `POST /hello`; every other route but the home page needs that cookie. Every request must name this
+secret at `POST /hello`; every other route but the home page needs it in `X-Prosector-Session` (no cookie: cookies
+ignore ports, so another local server would receive it). Every request must name this
 server in `Host` (so a rebinding site is refused); every POST must carry `X-Prosector: 1` and, if the browser
 sent an `Origin`, that origin must be this server's own."""
 
@@ -12,6 +13,7 @@ import json
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 
@@ -44,10 +46,6 @@ class App:
         self._server = Server(self, port)
         self.port: int = self._server.server_address[1]
 
-    @property
-    def cookie_name(self) -> str:
-        return f"prosector-{self.port}"
-
     def serve_in_thread(self) -> threading.Thread:
         t = threading.Thread(target=self._server.serve_forever, name="prosector-app", daemon=True)
         t.start()
@@ -65,12 +63,8 @@ class App:
             self._spent = True
             return True
 
-    def has_cookie(self, header: str) -> bool:
-        for part in header.split(";"):
-            name, _, value = part.strip().partition("=")
-            if name == self.cookie_name and hmac.compare_digest(value.encode(), self.session.encode()):
-                return True
-        return False
+    def has_session(self, value: str) -> bool:
+        return hmac.compare_digest(value.encode(), self.session.encode())
 
     def gate(self, h: Handler, public: bool = False) -> int | None:
         """The status to refuse this request with, or None to let it through."""
@@ -85,20 +79,12 @@ class App:
                 return 403
         if public:
             return None
-        return None if self.has_cookie(h.headers.get("Cookie", "")) else 403
+        return None if self.has_session(h.headers.get("X-Prosector-Session", "")) else 403
 
 
 class Handler(BaseHTTPRequestHandler):
     timeout = 30
     server: Server  # pyright: ignore[reportIncompatibleVariableOverride]
-
-    # (method, path) -> (method name, needs no cookie). Task routes are added here.
-    routes: ClassVar[dict[tuple[str, str], tuple[str, bool]]] = {
-        ("GET", "/"): ("home", True),
-        ("POST", "/hello"): ("hello", True),
-        ("GET", "/pages"): ("pages", False),
-        ("POST", "/alive"): ("alive", False),
-    }
 
     def log_message(self, format: str, *args: object) -> None:
         pass
@@ -137,7 +123,7 @@ class Handler(BaseHTTPRequestHandler):
         if route is None:
             self._text(404, "not found")
             return
-        getattr(self, "do_" + route[0])()
+        route[0](self)
 
     def do_GET(self) -> None:  # noqa: N802
         self._dispatch()
@@ -147,10 +133,10 @@ class Handler(BaseHTTPRequestHandler):
 
     # --- routes -------------------------------------------------------------------------------------------
 
-    def do_home(self) -> None:
+    def route_home(self) -> None:
         self._send(200, HOME, "text/html; charset=utf-8", CSP_NONE)
 
-    def do_hello(self) -> None:
+    def route_hello(self) -> None:
         try:
             n = int(self.headers.get("Content-Length", ""))
         except ValueError:
@@ -162,13 +148,20 @@ class Handler(BaseHTTPRequestHandler):
         if not self.app.spend(token):
             self._text(403, FORBIDDEN)
             return
-        cookie = f"{self.app.cookie_name}={self.app.session}; HttpOnly; SameSite=Strict; Path=/"
-        self._send(204, b"", "text/plain", CSP_NONE, {"Set-Cookie": cookie})
+        self._send(200, json.dumps({"session": self.app.session}).encode(), "application/json", CSP_NONE)
 
-    def do_pages(self) -> None:
+    def route_pages(self) -> None:
         body = json.dumps({"pages": [], "problem": None}).encode()
         self._send(200, body, "application/json", CSP_NONE)
 
-    def do_alive(self) -> None:
+    def route_alive(self) -> None:
         self.app.last_seen = time.monotonic()
         self._send(204, b"", "text/plain", CSP_NONE)
+
+    # (method, path) -> (handler, needs no session). Later tasks add their routes here.
+    routes: ClassVar[dict[tuple[str, str], tuple[Callable[[Handler], None], bool]]] = {
+        ("GET", "/"): (route_home, True),
+        ("POST", "/hello"): (route_hello, True),
+        ("GET", "/pages"): (route_pages, False),
+        ("POST", "/alive"): (route_alive, False),
+    }
