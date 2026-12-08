@@ -13,8 +13,9 @@ out. It uses `format_inspector` (the sibling tool) for the file's layout.
 python -m disassembler listing <path> [--tsv listing.tsv] [--idx listing.idx] [--time-budget S]
 ```
 
-prints the model as JSON (sorted keys, no indent) on stdout and writes the listing and its index to the files named; exit 2 if
-the path is unreadable.
+prints the model as JSON (sorted keys, no indent) on stdout and writes the listing and its index to the files named. Exit 2, with a
+message on stderr, when the path cannot be read or is not a regular file (a directory, a FIFO, a device), or when an
+output file cannot be written; file names in messages are escaped.
 
 ```python
 from disassembler import Caps, disassemble

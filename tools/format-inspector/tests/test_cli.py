@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -42,3 +43,18 @@ def test_cli_broken_pipe_is_quiet(tmp_path: Path) -> None:
         check=False,
     )
     assert "Traceback" not in r.stderr
+
+
+def test_cli_escapes_the_file_name_in_errors(tmp_path: Path) -> None:
+    r = run("layout", str(tmp_path / "x\x1b[31mRED‮"))
+    assert r.returncode == 2 and "\x1b" not in r.stderr and "‮" not in r.stderr
+    assert "x\\x1b[31mRED\\u202e" in r.stderr
+
+
+def test_cli_refuses_what_is_not_a_regular_file(tmp_path: Path) -> None:
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)  # opening it would block for ever
+    paths = [str(tmp_path), str(fifo)] + (["/dev/zero"] if os.path.exists("/dev/zero") else [])
+    for p in paths:
+        r = run("layout", p)
+        assert r.returncode == 2 and r.stdout == "" and "not a regular file" in r.stderr, p

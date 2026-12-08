@@ -9,8 +9,11 @@ hostile headers produce `errors[]` and `limits[]` entries in the model, never an
 ## Use
 
 ```
-python -m format_inspector layout <path>     # model as JSON on stdout (sorted keys); exit 2 if the path is unreadable
+python -m format_inspector layout <path>     # model as JSON on stdout (sorted keys)
 ```
+
+Exit 2, with a message on stderr, when the path cannot be read or is not a regular file (a directory, a FIFO, a
+device); a regular file that is not ELF exits 0 with that fact in the model. File names in messages are escaped.
 
 ```python
 from format_inspector import layout
