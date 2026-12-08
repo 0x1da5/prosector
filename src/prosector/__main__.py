@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
+import subprocess
 import sys
+from pathlib import Path
 from collections.abc import Iterable
 
 import disassembler.__main__ as disassembler_cli
@@ -17,6 +20,7 @@ from disassembler import Caps, disassemble
 from format_inspector import layout, read_file, shown
 
 from . import __version__
+from .report import bundle_problem
 from .text import disasm_text, layout_text
 
 NEVER_RUN = "It reads the file's bytes; it never runs, loads or emulates them."
@@ -65,7 +69,7 @@ def _parser() -> argparse.ArgumentParser:
         version=f"prosector {__version__} (format-inspector {format_inspector.__version__},"
         f" disassembler {disassembler.__version__})",
     )
-    sub = ap.add_subparsers(dest="cmd", required=True, metavar="{inspect,disasm,report}")
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="{inspect,disasm,report,app}")
     ip = sub.add_parser("inspect", help="how the file sits on disk and how a loader would map it")
     ip.add_argument("path")
     ip.add_argument("--json", action="store_true", help="print the format-inspector/layout@1 model instead")
@@ -86,7 +90,63 @@ def _parser() -> argparse.ArgumentParser:
     rp.add_argument(
         "--time-budget", type=disassembler_cli.seconds, default=None, help="seconds the walk may take (above 0)"
     )
+    app = sub.add_parser("app", help="a window that shows the report page for any file dropped on it")
+    app.add_argument("--port", type=int, default=0, help="the port on 127.0.0.1 (default: any free one)")
+    app.add_argument("--no-browser", action="store_true", help="print the launch page's path instead of opening it")
+    app.add_argument("--browser", choices=("auto", "app", "default"), default="auto", help="which window to open")
+    app.add_argument("--lines", type=_lines, default=None, help="instructions listed on a page (default 10,000)")
+    app.add_argument(
+        "--time-budget", type=disassembler_cli.seconds, default=None, help="seconds the walk may take (above 0)"
+    )
     return ap
+
+
+def _app(args: argparse.Namespace) -> int:
+    from . import launch
+    from .app import App
+
+    try:
+        app = App(lines=args.lines, time_s=args.time_budget, port=args.port)
+    except (OSError, OverflowError) as e:
+        print(
+            f"prosector: cannot listen on 127.0.0.1:{args.port}: {getattr(e, 'strerror', None) or e}", file=sys.stderr
+        )
+        return 2
+    folder: Path | None = None
+    try:
+        problem = bundle_problem()
+        if problem:
+            print(f"prosector: {problem}", file=sys.stderr)
+        kind = (
+            "default"
+            if args.browser == "default" or (args.browser == "auto" and not launch.find_app_browser())
+            else "app"
+        )
+        answer = launch.default_browser_desktop() if kind == "default" and not args.no_browser else ""
+        folder = launch.private_dir(launch.folder_choice(kind, answer, Path.home(), os.environ))
+        page = launch.write_launch_page(folder, app.port, app.launch_token)
+        app.on_hello = lambda: page.unlink(missing_ok=True)
+        app.serve_in_thread()
+        opened: subprocess.Popen[bytes] | bool = False
+        if not args.no_browser:
+            opened = launch.open_window(page, args.browser, folder)
+            if not opened:
+                print("prosector: no browser could be opened", file=sys.stderr)
+        proc = opened if isinstance(opened, subprocess.Popen) else None
+        if opened:
+            print(f"prosector app: http://127.0.0.1:{app.port}/ (opened in a window)", flush=True)
+        else:
+            print(f"prosector app: open {page} (readable only by you)", flush=True)
+        app.run_until_idle(proc)
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        app.shutdown()
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -114,6 +174,8 @@ def main(argv: list[str] | None = None) -> int:
         r = disassemble(data, caps=Caps(time_s=args.time_budget))
         _write(disasm_text(r.model, r.tsv, args.path))
         return 0
+    if args.cmd == "app":
+        return _app(args)
     from .report import BundleMissing, report
 
     if disassembler_cli.same_file(args.output, args.path):

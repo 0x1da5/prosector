@@ -12,6 +12,7 @@ import hmac
 import json
 import re
 import secrets
+import subprocess
 import sys
 import threading
 import time
@@ -55,6 +56,8 @@ class App:
         self.last_seen = time.monotonic()
         self.lock = threading.Lock()
         self._spent = False
+        self._serving = False
+        self.on_hello: Callable[[], None] | None = None  # called once, when the launch token is traded
         self.busy = 0  # uploads being handled (the idle stop never fires while any is)
         self.pages: OrderedDict[str, tuple[str, str]] = OrderedDict()  # id -> (shown name, page html)
         self._work = threading.Semaphore(2)
@@ -63,11 +66,13 @@ class App:
 
     def serve_in_thread(self) -> threading.Thread:
         t = threading.Thread(target=self._server.serve_forever, name="prosector-app", daemon=True)
+        self._serving = True
         t.start()
         return t
 
     def shutdown(self) -> None:
-        self._server.shutdown()
+        if self._serving:  # shutdown() waits for a serve_forever that never started
+            self._server.shutdown()
         self._server.server_close()
 
     def spend(self, token: str) -> bool:
@@ -76,7 +81,30 @@ class App:
             if self._spent or not hmac.compare_digest(token.encode(), self.launch_token.encode()):
                 return False
             self._spent = True
-            return True
+            self.last_seen = time.monotonic()
+        if self.on_hello:
+            self.on_hello()
+        return True
+
+    @property
+    def said_hello(self) -> bool:
+        return self._spent
+
+    def run_until_idle(self, proc: subprocess.Popen[bytes] | None, idle_s: float = 150, grace_s: float = 120) -> None:
+        """Return when the window's process has exited, when no authorised request came for `idle_s` after the
+        first hello, or when no hello came within `grace_s`. Never while an upload is being handled."""
+        started = time.monotonic()
+        while True:
+            time.sleep(0.05)
+            if proc is not None and proc.poll() is not None:
+                return
+            with self.lock:
+                if self.busy > 0:
+                    continue
+                spent = self._spent
+            now = time.monotonic()
+            if (spent and now - self.last_seen >= idle_s) or (not spent and now - started >= grace_s):
+                return
 
     def add_page(self, name: str, page: str) -> str:
         pid = secrets.token_urlsafe(9)
@@ -108,7 +136,10 @@ class App:
                 return 403
         if public:
             return None
-        return None if self.has_session(h.headers.get("X-Prosector-Session", "")) else 403
+        if not self.has_session(h.headers.get("X-Prosector-Session", "")):
+            return 403
+        self.last_seen = time.monotonic()
+        return None
 
 
 class Handler(BaseHTTPRequestHandler):
