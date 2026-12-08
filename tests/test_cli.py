@@ -149,3 +149,36 @@ def test_the_command_words_facts_only() -> None:
     ]
     banned = re.compile(r"malware|malicious|suspicious|benign|verdict|threat|specimen|\bsamples?\b|infect|virus", re.I)
     assert files and [f.name for f in files if banned.search(f.read_text())] == []
+
+
+def test_only_a_regular_file_is_read_and_its_name_is_shown_escaped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import os
+
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)  # opening it for reading would block for ever; reading /dev/zero would never end
+    for path in (fifo, Path("/dev/zero"), tmp_path):
+        for cmd in ("inspect", "disasm", "report"):
+            argv = [cmd, str(path)] + (["-o", str(tmp_path / "x.html")] if cmd == "report" else [])
+            assert main(argv) == 2
+            assert capsys.readouterr().err == f"prosector: cannot read {path}: not a regular file\n"
+    hostile = tmp_path / HOSTILE
+    for cmd in ("inspect", "disasm"):
+        assert main([cmd, str(hostile)]) == 2
+        err = capsys.readouterr().err
+        assert "\x1b" not in err and "‮" not in err and f"cannot read {shown(str(hostile))}: " in err
+
+
+def test_an_unwritable_report_path_is_said_without_a_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import prosector.report as rep
+
+    monkeypatch.setattr(rep, "_bundle", lambda: ("", ""))
+    p = elf(tmp_path)
+    for out, why in ((tmp_path / "missing" / "x.html", "No such file or directory"), (tmp_path, "Is a directory")):
+        assert main(["report", str(p), "-o", str(out)]) == 2
+        assert capsys.readouterr().err == f"prosector: cannot write {out}: {why}\n"
+    assert main(["report", str(p), "-o", str(tmp_path / "." / p.name)]) == 2  # never over its own input
+    assert "it is the input file" in capsys.readouterr().err and p.read_bytes()[:4] == b"\x7fELF"

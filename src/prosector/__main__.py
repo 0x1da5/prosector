@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import stat
 import sys
 from collections.abc import Iterable
 
@@ -17,18 +18,40 @@ from disassembler import Caps, disassemble
 from format_inspector import layout
 
 from . import __version__
-from .text import disasm_text, layout_text
+from .text import disasm_text, layout_text, shown
 
 NEVER_RUN = "It reads the file's bytes; it never runs, loads or emulates them."
 
 
+def _fail(what: str, path: str, why: str) -> None:
+    print(f"prosector: cannot {what} {shown(path)}: {why}", file=sys.stderr)
+
+
 def _read(path: str) -> bytes | None:
+    """The bytes of the regular file at `path`, or None (said on stderr). A FIFO, a device or a directory is refused
+    before any read: opened non-blocking, so a FIFO cannot hang it, and never read, so /dev/zero cannot fill memory."""
     try:
-        with open(path, "rb") as fh:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    except OSError as e:
+        _fail("read", path, e.strerror or str(e))
+        return None
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        _fail("read", path, "not a regular file")
+        return None
+    try:
+        with os.fdopen(fd, "rb") as fh:
             return fh.read()
     except OSError as e:
-        print(f"prosector: cannot read {path}: {e.strerror or e}", file=sys.stderr)
+        _fail("read", path, e.strerror or str(e))
         return None
+
+
+def _same_file(a: str, b: str) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:  # one of them does not exist (yet)
+        return False
 
 
 def _write(lines: Iterable[str]) -> None:
@@ -96,6 +119,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     from .report import BundleMissing, report
 
+    if _same_file(args.output, args.path):
+        _fail("write", args.output, "it is the input file")
+        return 2
     data = _read(args.path)
     if data is None:
         return 2
@@ -104,8 +130,12 @@ def main(argv: list[str] | None = None) -> int:
     except BundleMissing as e:
         print(f"prosector: {e}", file=sys.stderr)
         return 2
-    with open(args.output, "w", encoding="utf-8") as fh:
-        fh.write(page)
+    try:
+        with open(args.output, "w", encoding="utf-8") as fh:
+            fh.write(page)
+    except OSError as e:
+        _fail("write", args.output, e.strerror or str(e))
+        return 2
     return 0
 
 

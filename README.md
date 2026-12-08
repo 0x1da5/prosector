@@ -55,7 +55,8 @@ prosector report a.out -o a.html           # one HTML page: the layout map and t
 - Every string read from the file (a section name, a symbol, the file name) is shown as text: control, bidi and other
   invisible characters are written as `\x..` / `\u....` escapes, so a name cannot drive your terminal or reorder
   what you read.
-- An unreadable path exits 2. A file that is not ELF is said so and exits 0.
+- A path that cannot be read, or is not a regular file (a directory, FIFO or device is never read), exits 2, and so
+  does an output file that cannot be written. A file that is not ELF is said so and exits 0.
 
 ### The report page
 One file with everything inline. It loads nothing: its Content-Security-Policy allows no request and runs only its own
