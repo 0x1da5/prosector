@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from pathlib import Path
 
@@ -54,9 +55,13 @@ def test_inspect_text(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Non
     rc, out = run(capsys, main, ["inspect", str(elf(tmp_path))])
     lines = words(out)
     assert rc == 0
-    assert lines[:5] == [
+    raw = (tmp_path / "a.elf").read_bytes()
+    assert lines[:8] == [
         f"file {tmp_path / 'a.elf'}",
         "size 792 bytes",
+        f"md5 {hashlib.md5(raw).hexdigest()}",
+        f"sha1 {hashlib.sha1(raw).hexdigest()}",
+        f"sha256 {hashlib.sha256(raw).hexdigest()}",
         "format ELF64 little endian, type EXEC, x86-64 (0x3e)",
         "entry 0x400100 in .text (shdr:1)",
         "schema format-inspector/layout@1 (format-inspector 0.2.0)",
@@ -104,7 +109,7 @@ def test_not_an_elf_file_is_said_and_exits_0(tmp_path: Path, capsys: pytest.Capt
     p = tmp_path / "n.txt"
     p.write_bytes(b"hello\n")
     rc, out = run(capsys, main, ["inspect", str(p)])
-    assert rc == 0 and words(out)[2:] == [
+    assert rc == 0 and words(out)[5:] == [
         "format not recognised (format-inspector reads ELF)",
         "schema format-inspector/layout@1",
         "",

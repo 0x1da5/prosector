@@ -18,6 +18,7 @@ from collections.abc import Iterable
 
 import disassembler.__main__ as disassembler_cli
 import format_inspector.__main__ as format_inspector_cli
+from content_reader import hashes
 from disassembler import Caps, disassemble
 from format_inspector import layout, read_file, shown
 
@@ -221,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
         data = _read(args.path)
         if data is None:
             return 2
-        _write(layout_text(layout(data), args.path))
+        _write(layout_text(layout(data), args.path, hashes(data)))
         return 0
     if args.cmd == "disasm":
         if args.json:

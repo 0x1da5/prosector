@@ -137,9 +137,11 @@ def table(head: list[str], rows: Iterable[list[str]], indent: str = "  ") -> Ite
         yield (indent + "  ".join(cells)).rstrip()
 
 
-def layout_text(model: Model, name: str) -> Iterator[str]:
-    """The layout model as text: what the file is, then its regions and its loader mappings."""
-    yield from _facts_text([("file", shown(name)), *layout_facts(model)])
+def layout_text(model: Model, name: str, digests: Model | None = None) -> Iterator[str]:
+    """The layout model as text: what the file is (with its digests, if given), then its regions and mappings."""
+    facts = layout_facts(model)
+    sums: Facts = [(k, str(digests[k])) for k in ("md5", "sha1", "sha256")] if digests else []
+    yield from _facts_text([("file", shown(name)), *facts[:1], *sums, *facts[1:]])
     regions: list[dict[str, Any]] = model.get("regions") or []
     if regions:
         yield ""

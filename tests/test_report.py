@@ -45,7 +45,7 @@ def test_the_page_loads_nothing_and_runs_only_its_own_script() -> None:
     assert f"script-src 'sha256-{_sha(JS)}';" in csp and f"style-src 'sha256-{_sha(CSS)}';" in csp
     assert f"<script>{JS}</script>" in p and f"<style>{CSS}</style>" in p
     assert not re.search(r"<[a-z][^>]*\b(src|href)=", p)  # no tag loads a file of any kind
-    assert p.count("<script") == 2  # the model's JSON (not run) and the viewer
+    assert p.count("<script") == 5  # four JSON elements (not run) and the viewer
 
 
 @pytest.mark.usefixtures("stub_bundle")
@@ -53,7 +53,7 @@ def test_every_string_from_the_file_is_text() -> None:
     p = page(name=EVIL)
     body = p.split("<body>")[1]
     assert "<img" not in body and "<!--" not in body and "\u2028" not in body
-    assert body.count("</script>") == 2  # only the page's own two elements end
+    assert body.count("</script>") == 5  # only the page's own elements end
     # the model round-trips from its script element unchanged
     data = re.search(r'<script type="application/json" id="prosector-layout-data">(.*?)</script>', p, re.S).group(1)  # type: ignore[union-attr]
     model = json.loads(data)
@@ -126,3 +126,59 @@ def test_a_bundle_that_cannot_be_inlined_is_refused(
     monkeypatch.setattr(rep.resources, "files", lambda _: tmp_path)
     with pytest.raises(rep.BundleMissing, match="cannot be inlined"):
         rep.bundle()
+
+
+def _json_el(p: str, name: str) -> dict:
+    m = re.findall(rf'<script type="application/json" id="prosector-{name}-data">(.*?)</script>', p, re.S)
+    assert len(m) == 1
+    return json.loads(m[0])
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_the_page_carries_hashes_strings_and_bytes() -> None:
+    data = build(Spec(code=CODE, symbols=[Sym("main", BASE + CODE_OFF)], text_name="hello_world"))
+    p = rep.report(data, "a.elf")
+    h = _json_el(p, "hashes")
+    assert h["schema"] == "content-reader/hashes@1" and h["sha256"] == hashlib.sha256(data).hexdigest()
+    s = _json_el(p, "strings")
+    assert s["schema"] == "content-reader/strings@1"
+    assert any(x["value"] == "hello_world" for x in s["strings"])
+    b = _json_el(p, "bytes")
+    assert b["offset"] == 0 and b["length"] == len(data) == b["file_size"]
+    assert base64.b64decode(b["base64"]) == data
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_a_big_file_is_cut_to_4_mib_and_the_page_says_so() -> None:
+    data = b"\x00" * (5 << 20)
+    p = rep.report(data, "big.bin")
+    b = _json_el(p, "bytes")
+    assert b["length"] == 4 << 20 and b["file_size"] == 5 << 20
+    assert base64.b64decode(b["base64"]) == data[: 4 << 20]
+    assert "bytes in the page: 4,194,304 of 5,242,880 shown" in html.unescape(p)
+    assert "bytes in the page" not in html.unescape(page())
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_hostile_string_values_stay_inside_their_element() -> None:
+    data = b"..</script><img src=x onerror=1>&<!--.." + b"\x00\x00\x00\x00" + "</script>ok".encode("utf-16le")
+    p = rep.report(data, EVIL)
+    body = p.split("<body>")[1]
+    assert body.count("</script>") == 5 and "<img" not in body and "<!--" not in body
+    values = [x["value"] for x in _json_el(p, "strings")["strings"]]
+    assert any("</script><img" in v for v in values) and "</script>ok" in values
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_report_size_bounded() -> None:
+    import time
+
+    data = b"abcd\x00" * ((32 << 20) // 5 + 1)
+    data = data[: 32 << 20]
+    t = time.monotonic()
+    p = rep.report(data, "huge.bin")
+    assert time.monotonic() - t < 20
+    assert len(p.encode()) < 32 << 20
+    s = _json_el(p, "strings")
+    assert any(lim["what"] == "strings" for lim in s["limits"])
+    assert "strings:" in html.unescape(p)

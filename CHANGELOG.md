@@ -6,6 +6,9 @@ viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 ## Unreleased
 
 ### Added
+- report: the page also embeds `prosector-hashes-data` (hashes@1), `prosector-strings-data` (strings@1) and
+  `prosector-bytes-data` (the file's first 4 MiB as base64; a cut is listed in the page's limits). `prosector inspect` prints
+  `md5`, `sha1` and `sha256` after the size.
 - content-reader (`tools/content-reader/`): a third stdlib-only tool. `content-reader hashes FILE` (`content-reader/hashes@1`:
   MD5, SHA-1, SHA-256) and `content-reader strings FILE [--time-budget S]` (`content-reader/strings@1`: printable ASCII and
   UTF-16LE runs of 4 or more, any alignment; caps of 200,000 strings and 4,096 characters a value, and the time budget,

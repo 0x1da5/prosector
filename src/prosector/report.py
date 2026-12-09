@@ -15,12 +15,14 @@ import json
 from importlib import resources
 from typing import Any
 
+from content_reader import hashes, strings
 from disassembler import Caps, disassemble
 from format_inspector import layout, shown
 
 from . import __version__
 from .text import Facts, Line, disasm_events, disasm_facts, gap_text, label_text, layout_facts, notes
 
+BYTES_IN_PAGE = 4 * 1024 * 1024  # the file's first bytes kept in the page (base64), the rest cut and said
 LINES = 10_000  # instructions listed on the page by default; the rest are counted and the cap said
 
 
@@ -116,11 +118,22 @@ def _listing(model: dict[str, Any], tsv: bytes, cap: int) -> str:
     )
 
 
+def _byte_prefix(data: bytes) -> dict[str, Any]:
+    n = min(len(data), BYTES_IN_PAGE)
+    return {"offset": 0, "length": n, "file_size": len(data), "base64": base64.b64encode(data[:n]).decode("ascii")}
+
+
 def report(data: bytes, name: str, lines: int | None = None, time_s: float | None = None) -> str:
     """The page for the file `data` (shown as `name`). Same bytes, name and caps: the same page."""
     js, css = bundle()
     model = layout(data)
     walk = disassemble(data, model, Caps(time_s=time_s))
+    digests, found = hashes(data), strings(data, time_s)
+    prefix = _byte_prefix(data)
+    # the page's own cut and the strings' limits are listed with the layout facts
+    extra = [dict(lim) for lim in found["limits"]]
+    if prefix["length"] < len(data):
+        extra.append({"what": "bytes in the page", "shown": prefix["length"], "total": len(data)})
     cap = LINES if lines is None else max(0, lines)
     name = shown(name)
     title = f"prosector · {name}"
@@ -142,6 +155,7 @@ def report(data: bytes, name: str, lines: int | None = None, time_s: float | Non
 <main>
 <section class="r-sec" aria-labelledby="r-layout"><h2 id="r-layout">Layout</h2>
 {_dl(layout_facts(model))}
+{_notes({"limits": [*(model.get("limits") or []), *extra]})}
 <div id="prosector-layout" class="r-map"></div>
 <noscript><p class="r-cap">The layout map needs JavaScript; prosector inspect prints the same facts as text.</p></noscript>
 </section>
@@ -152,6 +166,9 @@ def report(data: bytes, name: str, lines: int | None = None, time_s: float | Non
 </section>
 </main>
 <script type="application/json" id="prosector-layout-data">{_json_text(model)}</script>
+<script type="application/json" id="prosector-hashes-data">{_json_text(digests)}</script>
+<script type="application/json" id="prosector-strings-data">{_json_text(found)}</script>
+<script type="application/json" id="prosector-bytes-data">{_json_text(prefix)}</script>
 <script>{js}</script>
 </body>
 </html>
