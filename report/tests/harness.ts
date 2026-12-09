@@ -40,8 +40,9 @@ const HOST = join(__dirname, '..', '..', 'node_modules', '.cache', 'prosector-te
 let hostBuilt = false
 const VITE = join(__dirname, '..', '..', 'node_modules', 'vite', 'bin', 'vite.js')
 
-/** The map of `model` inside the test host (host.tsx); errors and console errors are collected in `errors`. */
-export async function openHost(page: Page, model: unknown, marks: unknown[] = []): Promise<string[]> {
+/** The test host's page (host.tsx built once per run), with nothing mounted yet; errors and console errors are
+ * collected in the returned list. `color-scheme` lets a dark preference paint the page dark, as the report page does. */
+async function hostPage(page: Page): Promise<string[]> {
   if (!hostBuilt) {
     execFileSync(process.execPath, [VITE, 'build', '-c', join(__dirname, 'vite.host.mjs')], { stdio: 'inherit' })
     hostBuilt = true
@@ -53,13 +54,30 @@ export async function openHost(page: Page, model: unknown, marks: unknown[] = []
   })
   const read = (f: string) => readFileSync(join(HOST, f), 'utf8')
   await page.setContent(
-    `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${read('host.css')}</style></head>` +
+    `<!DOCTYPE html><html><head><meta charset="utf-8"><style>:root { color-scheme: light dark; }${read('host.css')}</style></head>` +
       `<body><div id="host" data-testid="layout-map"></div><script>${read('host.js')}</script></body></html>`,
   )
+  return errors
+}
+
+/** The map of `model` inside the test host (host.tsx); errors and console errors are collected in `errors`. */
+export async function openHost(page: Page, model: unknown, marks: unknown[] = []): Promise<string[]> {
+  const errors = await hostPage(page)
   await page.evaluate(([m, h]) => {
     const w = window as unknown as { prosectorHost: { mount: (el: Element, m: unknown, h: unknown) => void } }
     w.prosectorHost.mount(document.getElementById('host')!, m, h)
   }, [model, marks] as const)
   await page.locator('[data-testid="layout-map"] .lm').first().waitFor()
+  return errors
+}
+
+/** One view (host.tsx `mountView`) over its fixture source, inside the test host. */
+export async function openView(page: Page, name: 'hex' | 'strings' | 'hashes' | 'region' | 'hostile'): Promise<string[]> {
+  const errors = await hostPage(page)
+  await page.evaluate((n) => {
+    const w = window as unknown as { prosectorHost: { mountView: (el: Element, n: string) => void } }
+    w.prosectorHost.mountView(document.getElementById('host')!, n)
+  }, name)
+  await page.locator('#host .lm').first().waitFor()
   return errors
 }

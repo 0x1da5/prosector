@@ -12,6 +12,8 @@
     "./scale": "./scale.ts",
     "./invisible": "./invisible.ts",
     "./kit": "./kit/index.ts",
+    "./views": "./views/index.ts",
+    "./content": "./content.ts",
     "./inspector.css": "./inspector.css"
   },
   "sideEffects": [

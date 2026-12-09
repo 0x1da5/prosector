@@ -1,0 +1,83 @@
+/* The views (viewer/views): Hex, Strings, the hashes card, the region detail and table. They read only the --lm-*
+   variables of inspector.css, set under each view's root `.lm`. The plain classes the kit's parts use (muted, mono,
+   ghost, empty, hostile, inv) get a look here inside a view only, at zero specificity (:where), so a host's own
+   rules for them win. */
+:where(.lm-view) { color: var(--lm-fg); }
+:where(.lm-view) :where(.muted, .lm-muted) { color: var(--lm-muted); }
+:where(.lm-view) :where(.mono) { font-family: var(--lm-mono); }
+:where(.lm-view) :where(.brk) { word-break: break-all; }
+:where(.lm-view) :where(.empty) { color: var(--lm-muted); margin: 6px 0; }
+:where(.lm-view) :where(.err) { color: var(--lm-warn); }
+/* text from the file: its direction never leaks into ours; invisible and bidi characters show as escapes */
+:where(.lm-view) :where(.hostile) { unicode-bidi: isolate; }
+:where(.lm-view) :where(.inv) { color: var(--lm-warn); border: 1px dashed currentColor; border-radius: 3px; padding: 0 1px; font-family: var(--lm-mono); font-size: .9em; }
+:where(.lm-view) :where(button.ghost) { background: transparent; color: var(--lm-fg); border: 1px solid var(--lm-line); border-radius: 6px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+:where(.lm-view) :where(button.ghost:disabled) { color: var(--lm-muted); border-style: dashed; cursor: not-allowed; }
+:where(.lm-view) :where(button:focus-visible, select:focus-visible, summary:focus-visible) { outline: 2px solid var(--lm-chip); outline-offset: 2px; }
+
+/* a view's tool row: the help, the search box, its own controls, the pager */
+.hexbar { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; font-size: 12px; }
+.hexbar > .sb { flex: 1 1 16rem; min-width: min(100%, 14rem); max-width: 28rem; }
+.hexbar select { height: 28px; padding: 0 4px; border: 1px solid var(--lm-line); border-radius: 6px; background: var(--lm-panel); color: var(--lm-fg); font: 12px system-ui, sans-serif; }
+
+/* the strip's marks: each kind's colour and bar (the kinds are named in strip/useStripModel.ts) */
+.mm-g.k-entry, .mm-key b.k-entry, .mm-readout-m.k-entry b { color: var(--lm-fg); }
+.mm-g.k-hit, .mm-key b.k-hit, .mm-readout-m.k-hit b { color: var(--lm-warn); }
+.mm-readout-m.k-pick b { color: var(--lm-warn); }
+/* the picked place: solid (the reader's own) */
+.mm-bar.k-pick { left: 1px; width: 5px; z-index: 1; background: var(--lm-range-pick); border: 1.5px solid var(--lm-warn); }
+
+/* Strings: the text first and readable; its offset, region and encoding in a muted column on the right */
+.strs-notes { margin: 0 0 6px; padding: 2px 8px; border-left: 3px solid var(--lm-line); font-size: 12px; color: var(--lm-muted); }
+.strs-notes p { margin: 0; }
+.strs-body .strs-list { border: 1px solid var(--lm-line); border-radius: 6px; background: var(--lm-panel); padding: 4px; scrollbar-width: thin; }
+.strs-body > .mm-main:not(.strs-list) { border: 1px solid var(--lm-line); border-radius: 6px; padding: 0 8px; }
+.strs-list { list-style: none; margin: 0; padding: 0; }
+.strs-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; align-items: baseline; padding: 2px 4px; border-radius: 4px; }
+.strs-list li:hover { background: color-mix(in srgb, var(--lm-line) 45%, transparent); }
+.strs-list .str-v { min-width: 0; }
+.strs-list .str-v .mono { font-size: 13px; color: var(--lm-fg); white-space: pre-wrap; }
+.strs-list .str-clip { margin-left: 6px; font-size: 11.5px; color: var(--lm-muted); white-space: nowrap; }
+.strs-list .str-meta { font-size: 11.5px; color: var(--lm-muted); text-align: right; white-space: nowrap; }
+@media (max-width: 720px) {
+  .strs-list li { grid-template-columns: minmax(0, 1fr); }
+  .strs-list .str-meta { text-align: left; white-space: normal; }
+}
+
+/* name / value rows (the hashes card) */
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 0; }
+.kv dt { color: var(--lm-muted); }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.kvrow { display: contents; }
+.kv-more { margin: 6px 0; }
+.kv-more > summary { cursor: pointer; color: var(--lm-muted); font-size: 12.5px; }
+.kv-more[open] > summary { margin-bottom: 6px; }
+.kv + .kv-more, .kv-more + .kv { margin-top: 6px; }
+button.copy { font-size: 11px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
+@media (max-width: 720px) {
+  .kv { grid-template-columns: 1fr; gap: 0; }
+  .kv dt { margin-top: 8px; font-size: 12px; }
+}
+
+/* the picked region's own fields */
+.lm-detail { box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--lm-line); border-top: 2px solid var(--lm-fg); border-radius: 6px; background: var(--lm-panel); overflow-wrap: anywhere; }
+.lm-detail-head { margin-bottom: 4px; }
+.lm-detail-name { font-weight: 700; }
+.lm-detail-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 12px; }
+.lm-detail-dl dt { color: var(--lm-muted); }
+.lm-detail-dl dd { margin: 0; min-width: 0; }
+.lm-detail-attrs { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.lm-detail-foot { margin-top: 6px; font-size: 12px; }
+
+/* the regions table: one row a region; the selected row is outlined and bold */
+.lm-regions { overflow-x: auto; }
+.lm-tbl { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.lm-tbl th { text-align: left; color: var(--lm-muted); font-weight: 600; border-bottom: 1px solid var(--lm-line); padding: 2px 10px; white-space: nowrap; }
+.lm-tbl td { padding: 1px 10px; border-bottom: 1px solid color-mix(in srgb, var(--lm-line) 50%, transparent); white-space: nowrap; }
+.lm-tbl td.num { text-align: right; }
+.lm-tbl tbody tr { cursor: pointer; }
+.lm-tbl tbody tr:hover { background: color-mix(in srgb, var(--lm-line) 45%, transparent); }
+.lm-tbl tr.sel { background: var(--lm-range-weak); font-weight: 700; }
+.lm-tbl tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--lm-chip); }
+button.lm-row-pick { all: unset; cursor: pointer; }
+button.lm-row-pick:focus-visible { outline: 2px solid var(--lm-chip); outline-offset: 1px; }

@@ -4,6 +4,11 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { LayoutMap, type LayoutKeyInfo } from '../../viewer/LayoutMap'
 import type { Highlight, LayoutModel } from '../../viewer/model'
+import { exampleModel } from '../../viewer/example'
+import { hostileModel } from '../../viewer/hostileModel'
+import { HashesCard, HexExplorer, RegionDetail, RegionsTable, Strings } from '../../viewer/views'
+import '../../viewer/inspector.css'
+import { fixtureBytes, fixtureHashes, fixtureStrings, HEX_SIZE, memorySource } from './fixtures'
 
 function Host({ model, marks }: { model: LayoutModel; marks: Highlight[] }) {
   const [key, setKey] = useState<LayoutKeyInfo | null>(null)
@@ -22,4 +27,45 @@ function Host({ model, marks }: { model: LayoutModel; marks: Highlight[] }) {
 
 export function mount(el: Element, model: LayoutModel, marks: Highlight[] = []): void {
   createRoot(el).render(<Host model={model} marks={marks} />)
+}
+
+// The views over fixture sources (fixtures.ts): one per page, with the host's place and selection kept in state.
+export type ViewName = 'hex' | 'strings' | 'hashes' | 'region' | 'hostile'
+const SOURCE = memorySource(fixtureBytes())
+// the crafted-header layout (thousands of regions), one section renamed with a direction override
+const HOSTILE = hostileModel() as unknown as LayoutModel
+HOSTILE.regions[3] = { ...HOSTILE.regions[3], name: '.te\u202ext<b>' }
+const HOSTILE_STRINGS = { ...fixtureStrings(), file_size: HOSTILE.file_size, strings: [{ offset: HOSTILE.regions[3].file!.offset, encoding: 'ascii' as const, chars: 4, bytes: 4, value: 'abcd' }] }
+const STRINGS = fixtureStrings()
+
+function Views({ name }: { name: ViewName }) {
+  const [place, setPlace] = useState<number | null>(null)
+  const [selected, setSelected] = useState<string | null>('shdr:1')
+  const region = exampleModel.regions.find((r) => r.id === selected)
+  return (
+    <>
+      {name === 'hex' && <HexExplorer source={SOURCE} size={HEX_SIZE} layout={exampleModel} onPlace={setPlace} help={<span>fixture help</span>} />}
+      {name === 'strings' && <Strings data={STRINGS} layout={exampleModel} onPlace={setPlace} rowAttrs={(s) => ({ 'data-host': String(s.offset) })} />}
+      {name === 'hashes' && <HashesCard hashes={fixtureHashes} />}
+      {name === 'region' && (
+        <>
+          <RegionsTable model={exampleModel} selected={selected} onSelect={setSelected} />
+          {region && <RegionDetail region={region} model={exampleModel} go={<button type="button">go</button>} />}
+        </>
+      )}
+      {name === 'hostile' && (
+        <>
+          <RegionsTable model={HOSTILE} selected={selected} onSelect={setSelected} />
+          {selected && HOSTILE.regions.some((r) => r.id === selected) && <RegionDetail region={HOSTILE.regions.find((r) => r.id === selected)!} model={HOSTILE} />}
+          <Strings data={HOSTILE_STRINGS} layout={HOSTILE} />
+        </>
+      )}
+      <output data-testid="host-place">{place ?? ''}</output>
+      <output data-testid="host-selected">{selected ?? ''}</output>
+    </>
+  )
+}
+
+export function mountView(el: Element, name: ViewName): void {
+  createRoot(el).render(<Views name={name} />)
 }

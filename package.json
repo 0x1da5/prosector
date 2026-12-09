@@ -10,6 +10,7 @@
   "exports": {
     "./viewer": "./viewer/LayoutMap.tsx",
     "./viewer/kit": "./viewer/kit/index.ts",
+    "./viewer/views": "./viewer/views/index.ts",
     "./viewer/*": "./viewer/*"
   },
   "peerDependencies": {
