@@ -11,15 +11,18 @@
     "./model": "./model.ts",
     "./scale": "./scale.ts",
     "./invisible": "./invisible.ts",
+    "./kit": "./kit/index.ts",
     "./inspector.css": "./inspector.css"
   },
   "sideEffects": [
     "./inspector.css"
   ],
   "files": [
-    "*.ts",
-    "*.tsx",
-    "*.css"
+    "**/*.ts",
+    "**/*.tsx",
+    "**/*.css",
+    "!tests/**",
+    "!node_modules/**"
   ],
   "peerDependencies": {
     "react": "^19.0.0"

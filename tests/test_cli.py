@@ -140,13 +140,19 @@ def test_version(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_the_command_words_facts_only() -> None:
-    """Domain-neutral (the engine's rule): no judgement and no word of the trade it is used in, in the command's code,
-    the report page's script or its styles."""
+    """Domain-neutral (the engine's rule): no judgement and no word of the trade it is used in, in the command's and
+    the tools' code, the viewer's and the report page's scripts and styles (subfolders included)."""
     here = Path(__file__).parents[1]
     files = [
-        *(here / "src" / "prosector").glob("*.py"),
-        *(here / "report").glob("*.ts*"),
-        *(here / "report").glob("*.css"),
+        *(here / "src" / "prosector").rglob("*.py"),
+        *here.glob("tools/*/src/**/*.py"),
+        *(
+            f
+            for top in ("viewer", "report")
+            for ext in ("ts", "tsx", "css")
+            for f in (here / top).rglob(f"*.{ext}")
+            if "node_modules" not in f.parts
+        ),
     ]
     banned = re.compile(r"malware|malicious|suspicious|benign|verdict|threat|specimen|\bsamples?\b|infect|virus", re.I)
     assert files and [f.name for f in files if banned.search(f.read_text())] == []

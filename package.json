@@ -6,9 +6,10 @@
   "description": "The prosector's browser part: the layout map viewer (viewer/) and the report page's script. Not on npm: a project that hosts the viewer installs this repository's release tag; the files it gets are the viewer's sources.",
   "license": "Apache-2.0",
   "repository": { "type": "git", "url": "git+https://github.com/0x1da5/prosector.git" },
-  "files": ["viewer/*.ts", "viewer/*.tsx", "viewer/*.css", "viewer/package.json", "LICENSE"],
+  "files": ["viewer/**", "!viewer/tests/**", "!viewer/node_modules/**", "LICENSE"],
   "exports": {
     "./viewer": "./viewer/LayoutMap.tsx",
+    "./viewer/kit": "./viewer/kit/index.ts",
     "./viewer/*": "./viewer/*"
   },
   "peerDependencies": {

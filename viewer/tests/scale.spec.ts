@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { exampleModel } from '../example'
 import { hostileModel } from '../hostileModel'
@@ -101,17 +101,22 @@ test('huge empty spans are compressed', () => {
   expect(out.mem.find((b) => b.id === 'shdr:1')!.h).toBeGreaterThan(24)
 })
 
-test('the viewer imports only react and its own folder', () => {
-  const dir = join(test.info().project.testDir, '..')
-  const files = readdirSync(dir).filter((f) => /\.(ts|tsx|css)$/.test(f))
+test('the viewer imports only react and files inside its own folder', () => {
+  const dir = resolve(test.info().project.testDir, '..')
+  const walk = (d: string): string[] =>
+    readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? (e.name === 'tests' || e.name === 'node_modules' ? [] : walk(join(d, e.name))) : /\.(ts|tsx|css)$/.test(e.name) ? [join(d, e.name)] : [],
+    )
+  const files = walk(dir)
   expect(files.length).toBeGreaterThan(3)
   for (const f of files) {
-    const src = readFileSync(join(dir, f), 'utf8')
+    const src = readFileSync(f, 'utf8')
     const specs = [...src.matchAll(/(?:^|\s)(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|(?:^|\s)import\s*['"]([^'"]+)['"]|@import\s+(?:url\()?['"]?([^'")\s;]+)/gm)].map(
       (x) => x[1] ?? x[2] ?? x[3],
     )
     for (const s of specs) {
-      expect(s === 'react' || s === 'react/jsx-runtime' || s.startsWith('./'), `${f} imports ${s}`).toBe(true)
+      const inside = s.startsWith('.') && !relative(dir, resolve(f, '..', s)).startsWith('..' + sep) && relative(dir, resolve(f, '..', s)) !== '..'
+      expect(s === 'react' || s === 'react/jsx-runtime' || inside, `${relative(dir, f)} imports ${s}`).toBe(true)
     }
   }
 })
