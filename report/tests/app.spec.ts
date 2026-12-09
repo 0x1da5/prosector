@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -53,7 +53,7 @@ test('from the launch page to a report, under the pages\' policies', async ({ pa
   const url = pathToFileURL(launch).href
   const problems: string[] = []
   const watch = (where: string) => (m: { type(): string; text(): string }) => {
-    if (m.type() === 'error') problems.push(`${where} console: ${m.text()}`)
+    if (m.type() === 'error' && !m.text().includes('status of 416')) problems.push(`${where} console: ${m.text()}`)
   }
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
   page.on('console', watch('page'))
@@ -62,6 +62,11 @@ test('from the launch page to a report, under the pages\' policies', async ({ pa
     if (u === url) return // the one file:// load
     if (u.startsWith('about:') || u.startsWith('data:') || u.startsWith('blob:')) return
     if (new URL(u).hostname !== '127.0.0.1') problems.push(`request: ${u}`)
+  })
+  await page.addInitScript(() => {
+    const seen: unknown[] = []
+    Object.assign(window, { seen })
+    addEventListener('message', (e) => seen.push(e.data))
   })
   await page.addInitScript(() =>
     document.addEventListener('securitypolicyviolation', (e) => console.error(`policy violation: ${e.violatedDirective} ${e.blockedURI}`)),
@@ -80,6 +85,46 @@ test('from the launch page to a report, under the pages\' policies', async ({ pa
   await expect(page.locator('#save')).toBeEnabled()
   await expect(frame.locator('h1')).toContainText('small.elf')
   await expect(frame.locator('#prosector-layout .lm svg.lm-svg')).toBeVisible()
+
+  // the byte proxy: the frame (opaque origin, no session) asks its wrapper, which asks the app
+  const bytesRequests: string[] = []
+  page.on('request', (r) => r.url().includes('/bytes?') && bytesRequests.push(r.url()))
+  const inner = page.frames().find((f) => f.parentFrame() === page.mainFrame())!
+  const seen = (f: typeof inner) => f.evaluate(() => (window as unknown as { seen: { prosector?: number; id?: number; hello?: boolean; ok?: boolean; reason?: string; bytes?: ArrayBuffer }[] }).seen.map((m) => ({ ...m, bytes: m.bytes && Array.from(new Uint8Array(m.bytes)) })))
+  const ask = (f: typeof inner, msg: object) => f.evaluate((m) => parent.postMessage(m, '*'), msg)
+  expect((await seen(inner)).filter((m) => m.hello)).toEqual([{ prosector: 1, hello: true }])
+  const file = readFileSync(elf)
+  await ask(inner, { prosector: 1, id: 7, kind: 'bytes', offset: 2, length: 9 })
+  await expect.poll(async () => (await seen(inner)).filter((m) => m.id === 7)).toEqual([{ prosector: 1, id: 7, ok: true, bytes: [...file.subarray(2, 11)] }])
+  await ask(inner, { prosector: 1, id: 8, kind: 'bytes', offset: file.length, length: 1 })
+  await ask(inner, { prosector: 1, id: 9, kind: 'bytes', offset: 0, length: 4097 })
+  await expect.poll(async () => (await seen(inner)).filter((m) => m.id === 8 || m.id === 9).sort((a, b) => a.id! - b.id!).map((m) => [m.id, m.ok, m.reason])).toEqual([
+    [8, false, 'past the end'],
+    [9, false, 'bad request'],
+  ])
+  expect(bytesRequests).toHaveLength(2)
+
+  // strangers get nothing: a wrong kind, a malformed envelope, and another window of the same origin
+  const [other] = await Promise.all([page.waitForEvent('popup'), page.evaluate(() => void window.open('/'))])
+  await other.waitForLoadState()
+  await other.evaluate(() => {
+    Object.assign(window, { got: 0 })
+    addEventListener('message', () => ((window as unknown as { got: number }).got += 1))
+  })
+  await other.evaluate(() => opener.postMessage({ prosector: 1, id: 21, kind: 'bytes', offset: 0, length: 4 }, '*'))
+  await ask(inner, { prosector: 1, id: 22, kind: 'page', offset: 0, length: 4 })
+  await ask(inner, { prosector: 1, id: 23, kind: 'bytes', offset: 0.5, length: 4 }) // answered as a bad request
+  await ask(inner, { prosector: 1, id: 'x', kind: 'bytes', offset: 0, length: 4 })
+  await ask(inner, { prosector: 2, id: 24, kind: 'bytes', offset: 0, length: 4 })
+  await ask(inner, 'bytes')
+  await ask(inner, { prosector: 1, id: 25, kind: 'bytes', offset: 0, length: 4 })
+  await expect.poll(async () => (await seen(inner)).filter((m) => m.id !== undefined && m.id > 20).sort((a, b) => a.id! - b.id!).map((m) => [m.id, m.ok])).toEqual([
+    [23, false],
+    [25, true],
+  ])
+  expect(bytesRequests).toHaveLength(3)
+  expect(await other.evaluate(() => (window as unknown as { got: number }).got)).toBe(0)
+  await other.close()
 
   await page.getByRole('link', { name: '← another file' }).click()
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\/$/)
