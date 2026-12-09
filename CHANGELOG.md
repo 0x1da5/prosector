@@ -3,6 +3,13 @@
 One version for the whole repository (the Python packages format-inspector, disassembler and prosector, and the
 viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 
+## Unreleased
+
+### Added
+- viewer: the kit (`viewer/kit/`, export `./viewer/kit`): the hex view, the file-offset strip with its mark lane, the
+  search box, match highlight and pager. Its colours are new `--lm-*` variables (`--lm-hx-*` for byte classes, the
+  minimap and the entropy ramp) with light and dark defaults in `inspector.css`.
+
 ## 0.2.0 (2026-12-08)
 Schemas unchanged (`@1`). Some `@1` outputs change where a fact was wrong (`CONTRACT.md`: a fix that makes a fact true
 is not breaking): Thumb listings, section names under `e_shstrndx` 0, new `errors[]`/`limits[]` entries, `reason`.

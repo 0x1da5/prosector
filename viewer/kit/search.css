@@ -1,0 +1,19 @@
+/* The search part: one box, its toggles and count (SearchBar), one match highlight (Hl), and the pager. Host
+   tokens only (see the README's theming contract). */
+.sb { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.sb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.sb-row.sub { gap: 6px; }
+.sb-q { flex: 1 1 14ch; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--lm-line); border-radius: 6px; background: var(--lm-bg, var(--lm-panel)); color: var(--lm-fg); font: 12px var(--lm-mono); }
+.sb-q[aria-invalid="true"] { border-color: var(--lm-warn); }
+.sb .sb-tg { min-width: 28px; height: 28px; padding: 0 7px; border: 1px solid var(--lm-line); border-radius: 6px; background: transparent; color: var(--lm-muted); font-size: 12px; font-weight: 600; }
+.sb .sb-tg.txt { font-family: system-ui, sans-serif; font-weight: 500; }
+.sb .sb-tg:hover:not(:disabled) { background: var(--lm-chip-bg); color: var(--lm-fg); }
+.sb .sb-tg[aria-pressed="true"] { background: var(--lm-chip-bg); color: var(--lm-chip); border-color: var(--lm-chip); }
+.sb .sb-tg:disabled { opacity: .4; cursor: default; }
+.sb-ct { font-size: 11.5px; font-variant-numeric: tabular-nums; margin-left: 4px; overflow-wrap: anywhere; min-width: 0; }
+.sb-ct:empty { display: none; }
+.sb-err { margin: 0; font-size: 12px; }
+.sb select { height: 28px; padding: 0 4px; border: 1px solid var(--lm-line); border-radius: 6px; background: var(--lm-panel); color: var(--lm-fg); font: 12px system-ui, sans-serif; }
+mark.sb-hit, .sb-hit { background: var(--lm-hx-hover); color: inherit; border-radius: 2px; }
+.sb-cur { outline: 2px solid var(--lm-chip); outline-offset: -1px; }
+.pg { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }

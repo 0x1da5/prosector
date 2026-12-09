@@ -1,0 +1,81 @@
+/* The hex view (HexView): byte-class colours, the virtualised grid and the minimap. One class = one colour in the
+   hex column, the ASCII column, the legend and the minimap; the colours are the palette's --lm-hx-* tokens. */
+
+.hx { min-width: 0; width: 100%; }
+.hx-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 8px; font-size: 12px; }
+/* the byte colours' key behind a hex view's "?": the bytes shown are hex, so monospace like the grid */
+.hx-keylist b { font: 600 11.5px var(--lm-mono); }
+.hx-seg { display: inline-flex; border: 1px solid var(--lm-line); border-radius: 6px; overflow: hidden; }
+.hx-seg button { background: transparent; color: var(--lm-muted); border: 0; border-radius: 0; padding: 3px 9px; font-weight: 500; font-size: 12px; }
+.hx-seg button + button { border-left: 1px solid var(--lm-line); }
+.hx-seg button[aria-pressed="true"] { background: var(--lm-chip-bg); color: var(--lm-fg); }
+.hx-seg button:disabled { opacity: .5; cursor: not-allowed; }
+.hx-seg .lbl { padding: 3px 8px; color: var(--lm-muted); border-right: 1px solid var(--lm-line); font-size: 11px; align-self: center; }
+.hx-check { display: inline-flex; align-items: center; gap: 5px; color: var(--lm-fg); }
+.hx-go { display: inline-flex; gap: 4px; }
+.hx-go input { width: 92px; padding: 3px 6px; border: 1px solid var(--lm-line); border-radius: 4px; background: var(--lm-panel); color: inherit; font: 12px var(--lm-mono); }
+.hx-status { color: var(--lm-muted); font: 11px var(--lm-mono); margin-left: auto; }
+.hx-note { margin: 0 0 6px; color: var(--lm-muted); font-size: 12px; }
+.hx-hoverline { font: 11px var(--lm-mono); color: var(--lm-muted); min-height: 16px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hx-entkey { display: inline-flex; align-items: center; gap: 4px; font: 11px var(--lm-mono); color: var(--lm-muted); }
+.hx-entkey i { display: inline-block; width: 64px; height: 8px; border-radius: 2px; border: 1px solid var(--lm-line);
+  background: linear-gradient(90deg, var(--lm-hx-ent-0) 0%, var(--lm-hx-ent-1) 37%, var(--lm-hx-ent-2) 62%, var(--lm-hx-ent-3) 81%, var(--lm-hx-ent-4) 95%, var(--lm-hx-ent-5) 100%); }
+
+.hx-body { display: flex; gap: 8px; height: clamp(320px, calc(100vh - 300px), 860px); }
+.hx-scroll { position: relative; flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; border: 1px solid var(--lm-line); border-radius: 6px;
+  font: 12px/18px var(--lm-mono); background: var(--lm-panel); overscroll-behavior: contain; scrollbar-width: thin; }
+.hx-scroll:focus-visible { outline: 2px solid var(--lm-chip); outline-offset: 1px; }
+.hx-probe { position: absolute; visibility: hidden; white-space: pre; pointer-events: none; }
+.hx-row.hx-head { position: sticky; top: 0; z-index: 2; height: 18px; box-sizing: border-box; line-height: 17px; background: var(--lm-panel); border-bottom: 1px solid var(--lm-line); color: var(--lm-muted); }
+.hx-rows { position: relative; contain: strict; }
+.hx-row { position: absolute; left: 0; right: 0; height: 18px; display: flex; gap: 2ch; white-space: pre; padding: 0 10px; contain: layout style; }
+.hx-head.hx-row { position: sticky; }
+.hx-row .o { flex: none; color: var(--lm-muted); user-select: none; }
+.hx-row .h, .hx-row .a { flex: none; }
+.hx-row .a { padding-left: 1ch; border-left: 1px solid var(--lm-line); }
+.hx-head .h, .hx-head .a, .hx-head .o { color: var(--lm-muted); }
+.hx-row.plain .h, .hx-row.plain .a { color: var(--lm-muted); }
+.c-zero { color: var(--lm-hx-zero); }
+.c-printable { color: var(--lm-hx-print); }
+.c-control { color: var(--lm-hx-ctrl); }
+.c-ff { color: var(--lm-hx-ff); }
+.c-high { color: var(--lm-hx-high); }
+.c-miss { color: var(--lm-muted); opacity: .5; }
+.hx-row .hov { background: var(--lm-hx-hover); border-radius: 2px; color: var(--lm-fg); }
+.hx-row .hx-mark { outline: 2px solid var(--lm-warn); outline-offset: -1px; border-radius: 2px; }
+.hx-s0 { background: var(--lm-hx-s0); } .hx-s1 { background: var(--lm-hx-s1); } .hx-s2 { background: var(--lm-hx-s2); }
+.hx-s3 { background: var(--lm-hx-s3); } .hx-s4 { background: var(--lm-hx-s4); } .hx-s5 { background: var(--lm-hx-s5); }
+.hx-fold { display: flex; align-items: center; justify-content: center; gap: 1ch; margin: 1px 10px; height: 16px; line-height: 16px;
+  background: var(--lm-hx-fold); border: 1px dashed var(--lm-line); border-radius: 4px; color: var(--lm-muted); font-size: 11px; cursor: pointer;
+  padding: 0; font-weight: 400; font-family: var(--lm-mono); width: calc(100% - 20px); white-space: pre; overflow: hidden; }
+.hx-fold:hover, .hx-fold:focus-visible { color: var(--lm-fg); border-color: var(--lm-chip); }
+
+.hx-mm { position: relative; flex: none; width: 72px; border: 1px solid var(--lm-line); border-radius: 6px; overflow: hidden; background: var(--lm-hx-mm-bg);
+  user-select: none; }
+.hx-mm canvas { display: block; width: 100%; height: 100%; cursor: pointer; touch-action: none; }
+.hx-mm canvas:focus-visible { outline: 2px solid var(--lm-chip); outline-offset: -2px; }
+.hx-mm-box { position: absolute; left: 0; right: 0; box-sizing: border-box; background: var(--lm-hx-mm-box); border: 2px solid var(--lm-hx-mm-box-line);
+  border-radius: 2px; pointer-events: none; min-height: 8px; box-shadow: 0 0 0 1px #0004; }
+.hx-mm.drag .hx-mm-box, .hx-mm:hover .hx-mm-box { background: color-mix(in srgb, var(--lm-hx-mm-box) 80%, var(--lm-hx-mm-box-line) 20%); }
+
+@media (max-width: 720px) {
+  .hx-scroll { font-size: 11px; }
+  .hx-mm { width: 34px; }
+  .hx-row { padding: 0 6px; gap: 1ch; }
+  .hx-status { margin-left: 0; width: 100%; }
+  .hx-body { height: clamp(300px, calc(100vh - 360px), 560px); }
+  .hx-bar { gap: 6px 8px; }
+}
+.hx-fold { white-space: nowrap; overflow: hidden; }
+@container (max-width: 420px) { .hx-fold-range, .hx-fold-dots { display: none; } }
+@media (max-width: 420px) { .hx-fold-range, .hx-fold-dots { display: none; } }
+
+/* a host's shaded range (e.g. a picked structure's bytes) and the bar's "cursor in" */
+.hx-row .hx-rng { background: var(--lm-range-strong); }
+.hx-pickable .hx-row:not(.plain) .h, .hx-pickable .hx-row:not(.plain) .a { cursor: pointer; }
+.hx.hx-compact .hx-body { height: clamp(300px, calc(100vh - 340px), 560px); }
+.hx-where { font-size: 12px; color: var(--lm-muted); min-width: 0; overflow-wrap: anywhere; }
+.hx-where b { color: var(--lm-fg); font-weight: 600; }
+@media (max-width: 720px) {
+  .hx.hx-compact .hx-body { height: clamp(280px, 60vh, 480px); }
+}

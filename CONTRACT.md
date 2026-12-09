@@ -20,7 +20,12 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
   `tests/test_layout_plug.py` fails when the mirror and the schema differ in the schema id, the region kinds, or any
   object's field names and required-ness. Its props, its exports (`LayoutMap`, `LayoutKey`, `./model`, `./scale`,
   `./invisible`, `./inspector.css`) and its theming variables (`--lm-*`, `tools/format-inspector/README.md` →
-  Theming contract) are part of the contract too.
+  Theming contract) are part of the contract too. So are the kit's exports (`./viewer/kit`: `HexView`, `FileStrip`,
+  `SearchBar`, `Pager` and the rest of `viewer/kit/index.ts`) and its variables: `--lm-chip-bg`, `--lm-range-pick`,
+  `--lm-warn` and the `--lm-hx-*` set (hex byte classes `zero print ctrl ff high` and their `mm-` minimap shades,
+  `mm-bg mm-sec mm-box mm-box-line`, `fold`, `hover`, entropy ramp `ent-0`..`ent-5`, section tints `s0`..`s5`). Each
+  defaults to the host's token with the name minus `lm-` (`--lm-hx-fold` ← `--hx-fold`), then to a light or dark value
+  in `inspector.css`. The kit's elements read them from an ancestor `.lm`.
 - The readable text of `prosector inspect` and `disasm`, and the page of `prosector report`, are for people. They are
   not part of the contract and may change in any release.
 

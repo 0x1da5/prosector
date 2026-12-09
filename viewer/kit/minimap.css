@@ -1,0 +1,67 @@
+/* The shared file-offset strip (FileStrip): the strip itself reuses the hex minimap's .hx-mm / .hx-mm-box look. */
+.mm-wrap { position: relative; flex: none; display: flex; }
+.mm-col { display: flex; flex-direction: column; min-height: 0; }
+.mm-row { position: relative; display: flex; flex: 1; min-height: 0; }
+.mm-strip { height: auto; }
+.mm-zoom { flex: none; height: 24px; display: flex; align-items: center; }
+.mm-zoom button { font-size: 11px; padding: 1px 6px; white-space: nowrap; }
+
+/* section labels: the biggest sections where they fit; every one while the pointer is over the strip */
+.mm-labels { position: absolute; inset: 0; pointer-events: none; }
+.mm-label { position: absolute; right: 2px; display: none; max-width: calc(100% - 12px);
+  font: 9px/11px var(--lm-mono); padding: 0 2px; margin: 0; border: 0; border-top: 1px solid var(--lm-hx-mm-sec); border-radius: 0 0 2px 2px;
+  background: color-mix(in srgb, var(--lm-panel) 86%, transparent); color: var(--lm-fg); white-space: nowrap; overflow: hidden; }
+.mm-label.fit { display: block; }
+.mm-wrap:hover .mm-label { display: block; }
+
+/* the mark lane (an overview ruler): glyphs are text, so colour is never the only signal */
+.mm-lane { position: relative; flex: none; width: 21px; margin-left: 2px; border-left: 1px dashed var(--lm-line); overflow-x: clip; overflow-y: visible; }
+.mm-lane.clickable { cursor: pointer; }
+.mm-g { position: absolute; left: 2px; min-width: 12px; transform: translateY(-50%); font: 700 11px/11px var(--lm-mono); text-align: left;
+  cursor: pointer; white-space: nowrap; text-shadow: 0 0 2px var(--lm-bg), 0 0 2px var(--lm-bg), 0 0 1px var(--lm-bg); z-index: 1; }
+.mm-g sub { font-size: 8px; font-weight: 600; vertical-align: -2px; margin-left: 0; }
+.mm-g sub.mm-n-narrow { display: none; }
+.mm-g.k-mixed { color: var(--lm-fg); }
+.mm-lead { position: absolute; left: 1px; bottom: 50%; width: 0; border-left: 1px dotted var(--lm-muted); pointer-events: none; }
+.mm-bar { position: absolute; display: block; box-sizing: border-box; border-radius: 1px; cursor: pointer; }
+
+/* the hover readout, left of the strip */
+.mm-readout { position: absolute; right: calc(100% + 6px); z-index: 5; pointer-events: none; max-width: 480px; padding: 4px 8px;
+  background: var(--lm-panel); border: 1px solid var(--lm-line); border-radius: 4px; font: 11px/1.45 var(--lm-mono); color: var(--lm-fg);
+  box-shadow: 0 4px 14px #0002; }
+.mm-readout-h { font-weight: 600; white-space: nowrap; }
+.mm-readout-m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mm-readout-m b { display: inline-block; width: 14px; text-align: center; }
+.mm-readout-m.inf { font-style: italic; }
+.mm-readout-m.inf b { color: var(--lm-infer); font-style: normal; }
+.mm-readout-m .mm-rule { color: var(--lm-muted); }
+.mm-peek { margin: 4px 0 0; padding: 3px 4px; font: 10px/13px var(--lm-mono); background: var(--lm-bg); border: 1px solid var(--lm-line); border-radius: 3px; white-space: pre; }
+.mm-peek .cur { background: color-mix(in srgb, var(--lm-range-pick) 60%, transparent); }
+
+/* the legend behind "?" */
+.mm-key { display: flex; flex-direction: column; gap: 2px; font-size: 12px; margin: 4px 0; }
+.mm-key b { display: inline-block; width: 16px; text-align: center; font-family: var(--lm-mono); }
+.mm-key .mm-swatch { position: relative; display: inline-block; width: 18px; height: 9px; margin-right: 6px; vertical-align: middle;
+  border: 1px solid var(--lm-line); border-radius: 2px; background: var(--lm-hx-mm-bg); }
+.mm-key .mm-swatch > i { position: absolute; top: 2px; height: 3px; }
+.mm-key .mm-swatch-cut { background: repeating-linear-gradient(45deg, var(--lm-muted) 0 1px, transparent 1px 4px), repeating-linear-gradient(-45deg, var(--lm-muted) 0 1px, transparent 1px 4px); }
+.mm-key i.mm-bar { position: static; display: inline-block; height: 11px; width: 6px; margin: 0 5px; vertical-align: middle; }
+
+/* a view with the strip beside it (.mm-main: the view's own content) */
+.mm-body { display: flex; gap: 8px; height: clamp(320px, calc(100vh - 300px), 860px); }
+.mm-body > .mm-main { position: relative; flex: 1; min-width: 0; overflow-y: auto; }
+
+@media (max-width: 720px) {
+  .mm-lane { width: 14px; }
+  .mm-g { left: 1px; font-size: 9px; min-width: 9px; }
+  .mm-g sub.mm-n-wide { display: none; }
+  .mm-g sub.mm-n-narrow { display: inline; }
+  .mm-label.fit { display: none; }
+  .mm-wrap:hover .mm-label { display: block; }
+  .mm-readout { width: min(300px, calc(100vw - 110px)); }
+  .mm-readout-h, .mm-readout-m { white-space: normal; }
+  .mm-peek { display: none; }
+  .mm-body { height: clamp(300px, calc(100vh - 360px), 560px); }
+}
+.hx-mm-box.mm-box-outline { background: transparent; }
+.hx-mm:hover .hx-mm-box.mm-box-outline, .hx-mm.drag .hx-mm-box.mm-box-outline { background: transparent; }
