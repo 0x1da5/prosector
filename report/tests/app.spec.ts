@@ -15,6 +15,7 @@ const uv = (...args: string[]) => spawnSync('uv', ['run', '--no-sync', ...args],
 let app: ChildProcess | undefined
 let launch = ''
 let elf = ''
+let size = -1 // the file's length, for the one request that is refused on purpose
 
 test.beforeAll(async () => {
   if (!hasUv) return
@@ -53,7 +54,7 @@ test('from the launch page to a report, under the pages\' policies', async ({ pa
   const url = pathToFileURL(launch).href
   const problems: string[] = []
   const watch = (where: string) => (m: { type(): string; text(): string }) => {
-    if (m.type() === 'error' && !m.text().includes('status of 416')) problems.push(`${where} console: ${m.text()}`)
+    if (m.type() === 'error' && !(m.text().includes('status of 416') && m.location().url.endsWith(`offset=${size}&length=1`))) problems.push(`${where} console: ${m.text()}`)
   }
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
   page.on('console', watch('page'))
@@ -94,6 +95,7 @@ test('from the launch page to a report, under the pages\' policies', async ({ pa
   const ask = (f: typeof inner, msg: object) => f.evaluate((m) => parent.postMessage(m, '*'), msg)
   expect((await seen(inner)).filter((m) => m.hello)).toEqual([{ prosector: 1, hello: true }])
   const file = readFileSync(elf)
+  size = file.length
   await ask(inner, { prosector: 1, id: 7, kind: 'bytes', offset: 2, length: 9 })
   await expect.poll(async () => (await seen(inner)).filter((m) => m.id === 7)).toEqual([{ prosector: 1, id: 7, ok: true, bytes: [...file.subarray(2, 11)] }])
   await ask(inner, { prosector: 1, id: 8, kind: 'bytes', offset: file.length, length: 1 })

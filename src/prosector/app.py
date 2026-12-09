@@ -63,9 +63,8 @@ class App:
         self._serving = False
         self.on_hello: Callable[[], None] | None = None  # called once, when the launch token is traded
         self.busy = 0  # uploads being handled (the idle stop never fires while any is)
-        self.pages: OrderedDict[str, tuple[str, str, bytes]] = (
-            OrderedDict()
-        )  # id -> (shown name, page html, file bytes)
+        # id -> (shown name, page html, file bytes; None when the file was too big to keep beside its page)
+        self.pages: OrderedDict[str, tuple[str, str, bytes | None]] = OrderedDict()
         self._work = threading.Semaphore(2)
         self._server = Server(self, port)
         self.port: int = self._server.server_address[1]
@@ -111,12 +110,13 @@ class App:
 
     def add_page(self, name: str, page: str, data: bytes = b"") -> str:
         pid = secrets.token_urlsafe(9)
+        held = data if len(page) + len(data) <= MAX_PAGES_BYTES else None  # one page never exceeds the budget
         with self.lock:
-            self.pages[pid] = (name, page, data)
-            total = sum(len(p) + len(d) for _, p, d in self.pages.values())
+            self.pages[pid] = (name, page, held)
+            total = sum(len(p) + len(d or b"") for _, p, d in self.pages.values())
             while len(self.pages) > 1 and (len(self.pages) > MAX_PAGES or total > MAX_PAGES_BYTES):
                 _, (_, old, old_data) = self.pages.popitem(last=False)
-                total -= len(old) + len(old_data)
+                total -= len(old) + len(old_data or b"")
         return pid
 
     def make_page(self, data: bytes, name: str) -> str:
@@ -271,6 +271,8 @@ class Handler(BaseHTTPRequestHandler):
             entry = self.app.pages.get(pid)
         if entry is None:
             self._json(404, {"error": "not found"})
+        elif entry[2] is None:  # the file was too big to keep beside its page
+            self._json(410, {"error": "bytes not held"})
         elif offset >= len(entry[2]):
             self._json(416, {"error": "past the end"})
         else:

@@ -157,7 +157,7 @@ save.onclick = () => {
 // The byte proxy. The frame has an opaque origin and no session, so it asks here by postMessage; only its own
 // window is heard, only `bytes` requests with whole numbers in range, at most 8 at once, only for this page's id.
 const WINDOW = 4096, INFLIGHT = 8, whole = (n) => Number.isSafeInteger(n) && n >= 0;
-const WHY = { 416: "past the end", 404: "not held" };
+const WHY = { 416: "past the end", 404: "not held", 410: "bytes not held" };
 let pending = 0;
 const answer = (to, id, ok, rest, transfer = []) => to.postMessage({ prosector: 1, id, ok, ...rest }, "*", transfer);
 addEventListener("message", async (e) => {

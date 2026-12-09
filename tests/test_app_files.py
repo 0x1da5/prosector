@@ -242,3 +242,13 @@ def test_budget_counts_html_and_bytes(client: tuple[App, dict[str, str]], monkey
     assert len(names(app, h)) == 3
     assert get_bytes(app, h, ids[1], "offset=0&length=1")[0] == 404
     assert get_bytes(app, h, ids[2], "offset=0&length=1")[0] == 200
+
+
+def test_page_over_the_budget_is_held_without_its_bytes(
+    client: tuple[App, dict[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, h = client
+    monkeypatch.setattr(appmod, "MAX_PAGES_BYTES", len(rep.report(DATA, "a")) + len(DATA) - 1)
+    pid = upload(app, h, name="a")[1]["id"]
+    assert call(app, "GET", f"/r/{pid}/page", h)[0] == 200
+    assert get_bytes(app, h, pid, "offset=0&length=1")[0] == 410
