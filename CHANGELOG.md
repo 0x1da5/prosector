@@ -6,6 +6,10 @@ viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 ## Unreleased
 
 ### Added
+- content-reader (`tools/content-reader/`): a third stdlib-only tool. `content-reader hashes FILE` (`content-reader/hashes@1`:
+  MD5, SHA-1, SHA-256) and `content-reader strings FILE [--time-budget S]` (`content-reader/strings@1`: printable ASCII and
+  UTF-16LE runs of 4 or more, any alignment; caps of 200,000 strings and 4,096 characters a value, and the time budget,
+  recorded in `limits[]`).
 - viewer: the kit (`viewer/kit/`, export `./viewer/kit`): the hex view, the file-offset strip with its mark lane, the
   search box, match highlight and pager. Its colours are new `--lm-*` variables (`--lm-hx-*` for byte classes, the
   minimap and the entropy ramp) with light and dark defaults in `inspector.css`.

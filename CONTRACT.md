@@ -7,6 +7,8 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
 | Id | Schema file | Emitted by |
 |---|---|---|
 | `format-inspector/layout@1` | `tools/format-inspector/schema/layout-1.schema.json` | `prosector inspect --json`, `python -m format_inspector layout`, `format_inspector.layout()` |
+| `content-reader/hashes@1` | `tools/content-reader/schema/hashes-1.schema.json` | `python -m content_reader hashes`, `content_reader.hashes()` |
+| `content-reader/strings@1` | `tools/content-reader/schema/strings-1.schema.json` | `python -m content_reader strings`, `content_reader.strings()` |
 | `disassembler/listing@1` | `tools/disassembler/schema/listing-1.schema.json` | `prosector disasm --json`, `python -m disassembler listing`, `disassembler.disassemble().model` |
 | `disassembler/listing-index@1` | described in `tools/disassembler/README.md` (The listing) | `--idx`, `disassemble().index` |
 
@@ -59,7 +61,7 @@ A breaking change to the viewer's props, exports or `--lm-*` variables is a new 
 3. Each step is in `CHANGELOG.md`, with the reason.
 
 ## Versions and how to pin
-- One version for the whole repository: the three Python packages, the viewer and the tag `v<version>` move together.
+- One version for the whole repository: the four Python packages, the viewer and the tag `v<version>` move together.
 - Before 1.0, a minor release (0.x) may bring a new `@n+1` (as above, `@n` kept); a patch release (0.x.y) never does.
 - Pin a release tag, the Python packages and the viewer from the same tag, and check in your own tests the schema ids
   you read and, if you rely on exact output, a recorded output of a file you build yourself.

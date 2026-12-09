@@ -1,5 +1,5 @@
-"""Who may import what. format-inspector reads bytes with the standard library alone; the disassembler adds Capstone
-and format-inspector; the command imports the two tools. No tool imports the command, and nothing imports a package
+"""Who may import what. format-inspector and content-reader read bytes with the standard library alone; the disassembler adds Capstone
+and format-inspector; the command imports the three tools. No tool imports the command, and nothing imports a package
 outside this list. The viewer imports only react and files inside viewer/ (also checked in
 viewer/tests/scale.spec.ts and viewer/.oxlintrc.json)."""
 
@@ -16,8 +16,9 @@ import pytest
 ROOT = Path(__file__).parents[1]
 ALLOWED = {
     "format_inspector": (ROOT / "tools/format-inspector/src/format_inspector", set[str]()),
+    "content_reader": (ROOT / "tools/content-reader/src/content_reader", set[str]()),
     "disassembler": (ROOT / "tools/disassembler/src/disassembler", {"capstone", "format_inspector"}),
-    "prosector": (ROOT / "src/prosector", {"format_inspector", "disassembler"}),
+    "prosector": (ROOT / "src/prosector", {"format_inspector", "disassembler", "content_reader"}),
 }
 
 

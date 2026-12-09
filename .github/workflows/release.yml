@@ -1,6 +1,6 @@
 name: Release
 
-# A pushed `v*` tag builds the viewer bundle and the three wheels (the `wheel` job of ci.yml) and attaches them to that
+# A pushed `v*` tag builds the viewer bundle and the four wheels (the `wheel` job of ci.yml) and attaches them to that
 # tag's GitHub release. This is the only job with a write token; every other workflow job is read-only.
 on:
   push:
@@ -30,9 +30,9 @@ jobs:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
-      - name: The tag names the version in all three pyproject.toml
+      - name: The tag names the version in all four pyproject.toml
         run: |
-          for f in pyproject.toml tools/format-inspector/pyproject.toml tools/disassembler/pyproject.toml; do
+          for f in pyproject.toml tools/format-inspector/pyproject.toml tools/disassembler/pyproject.toml tools/content-reader/pyproject.toml; do
             v=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$f" | head -n 1)
             [ "$GITHUB_REF_NAME" = "v$v" ] || { echo "$f is version '$v', the tag is $GITHUB_REF_NAME" >&2; exit 1; }
           done
@@ -40,7 +40,7 @@ jobs:
       - run: npm run build
       - run: uv sync --locked
       - run: uv run --no-sync pytest -q tests/test_report.py # the page test that needs the bundle
-      - run: scripts/check-wheel.sh "$RUNNER_TEMP/cw" # builds the three wheels into dist/ and runs them
+      - run: scripts/check-wheel.sh "$RUNNER_TEMP/cw" # builds the four wheels into dist/ and runs them
       - name: Attach the wheels to the release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -13,6 +13,7 @@ is meant for files you do not trust. A broken or crafted header becomes an entry
 |---|---|---|
 | format-inspector | `tools/format-inspector/` | the layout: regions, loader mappings, entry, page slack, gaps, overlay; schema `format-inspector/layout@1`. Standard library only |
 | disassembler | `tools/disassembler/` | the code a deterministic walk reaches ([Capstone](https://www.capstone-engine.org/) 5.0.9), and the executable bytes it never reached; schema `disassembler/listing@1` |
+| content-reader | `tools/content-reader/` | the digests (MD5, SHA-1, SHA-256) and the printable ASCII and UTF-16LE strings; schemas `content-reader/hashes@1`, `content-reader/strings@1`. Standard library only |
 | the command | `src/prosector/` | `prosector inspect`, `disasm`, `report` over both tools; `app` and `desktop-install`, a window and a menu icon for `report` |
 | viewer | `viewer/` | the layout map, a React component for `format-inspector/layout@1` |
 | report page | `report/` | the script `prosector report` inlines: the viewer mounted on the page's model |
@@ -21,16 +22,17 @@ is meant for files you do not trust. A broken or crafted header becomes an entry
 Not on PyPI yet. Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
 ### From a release
-Each `v*` tag's [GitHub release](https://github.com/0x1da5/prosector/releases) carries the three wheels (the page's
+Each `v*` tag's [GitHub release](https://github.com/0x1da5/prosector/releases) carries the four wheels (the page's
 script is inside). Put the release's version in `V` (releases made before the wheels were attached have none), and
-install all three together:
+install all four together:
 
 ```
 V=<version>
 B=https://github.com/0x1da5/prosector/releases/download/v$V
 uv tool install $B/prosector-$V-py3-none-any.whl \
   --with $B/format_inspector-$V-py3-none-any.whl \
-  --with $B/disassembler-$V-py3-none-any.whl
+  --with $B/disassembler-$V-py3-none-any.whl \
+  --with $B/content_reader-$V-py3-none-any.whl
 prosector desktop-install        # optional: a menu entry and icon for `prosector app`, in your own folders
 ```
 
@@ -49,7 +51,7 @@ uv run prosector --help
 ```
 
 To install the command elsewhere, build the wheels (after `npm run build`, so the page's script is inside) and install
-all three together:
+all four together:
 
 ```
 uv build --all-packages --out-dir dist
