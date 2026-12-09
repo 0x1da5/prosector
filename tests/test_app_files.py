@@ -77,14 +77,6 @@ def test_pages_lists_newest_first_and_trims_to_8(client: tuple[App, dict[str, st
     assert call(app, "GET", f"/r/{ids[0]}/page", h)[0] == 404
 
 
-def test_page_bytes_are_trimmed_too(client: tuple[App, dict[str, str]], monkeypatch: pytest.MonkeyPatch) -> None:
-    app, h = client
-    monkeypatch.setattr(appmod, "MAX_PAGES_BYTES", 3 * len(rep.report(DATA, "a")))
-    for _ in range(5):
-        upload(app, h, name="a")
-    assert len(names(app, h)) == 3
-
-
 def test_too_big_refused_before_read(client: tuple[App, dict[str, str]]) -> None:
     app, h = client
     status, _, body = call(app, "POST", "/file", {**h, "Content-Length": "536870913"})
@@ -178,3 +170,85 @@ def test_file_bytes_never_hit_disk(
     monkeypatch.setattr(tempfile, "tempdir", None)
     assert upload(app, h)[0] == 200
     assert list(tmp_path.iterdir()) == []
+
+
+def get_bytes(app: App, h: dict[str, str], pid: str, q: str) -> tuple[int, bytes]:
+    status, _, body = call(app, "GET", f"/r/{pid}/bytes?{q}", h)
+    return status, body
+
+
+def test_bytes_are_the_uploads_slice(client: tuple[App, dict[str, str]]) -> None:
+    app, h = client
+    pid = upload(app, h)[1]["id"]
+    s, hd, body = call(app, "GET", f"/r/{pid}/bytes?offset=3&length=10", h)
+    assert (s, body) == (200, DATA[3:13])
+    assert hd["Content-Type"] == "application/octet-stream"
+    assert get_bytes(app, h, pid, f"offset={len(DATA) - 2}&length=4096") == (200, DATA[-2:])
+    assert get_bytes(app, h, pid, "offset=0&length=4096") == (200, DATA[:4096])
+
+
+@pytest.mark.parametrize(
+    "q",
+    ["", "offset=0", "length=1", "offset=0&length=0", "offset=0&length=4097", "offset=-1&length=1", "offset=a&length=1",
+     "offset=1.5&length=1", "offset=0&length=1&length=2", "offset=0x1&length=1", "offset=%20&length=1", "offset=1&length=+1",
+     "offset=" + "9" * 40 + "&length=1", "offset=%D9%A1&length=1"],
+)  # fmt: skip
+def test_bytes_bad_numbers_are_400(client: tuple[App, dict[str, str]], q: str) -> None:
+    app, h = client
+    pid = upload(app, h)[1]["id"]
+    assert get_bytes(app, h, pid, q)[0] == 400
+
+
+def test_bytes_past_the_end_is_416(client: tuple[App, dict[str, str]]) -> None:
+    app, h = client
+    pid = upload(app, h)[1]["id"]
+    assert get_bytes(app, h, pid, f"offset={len(DATA)}&length=1")[0] == 416
+    assert get_bytes(app, h, pid, f"offset={len(DATA) - 1}&length=1")[0] == 200
+    empty = upload(app, h, b"")[1]["id"]
+    assert get_bytes(app, h, empty, "offset=0&length=1")[0] == 416
+
+
+def test_bytes_gate_and_unknown_page(client: tuple[App, dict[str, str]]) -> None:
+    app, h = client
+    pid = upload(app, h)[1]["id"]
+    assert call(app, "GET", f"/r/{pid}/bytes?offset=0&length=1")[0] == 403
+    assert call(app, "GET", f"/r/{pid}/bytes?offset=0&length=1", {"X-Prosector-Session": "nope"})[0] == 403
+    assert call(app, "GET", f"/r/{pid}/bytes?offset=0&length=1", {**h, "Host": "evil.example"})[0] == 403
+    assert get_bytes(app, h, "nope", "offset=0&length=1")[0] == 404
+    assert get_bytes(app, h, "a..b", "offset=0&length=1")[0] == 404
+    assert call(app, "POST", f"/r/{pid}/bytes?offset=0&length=1", h)[0] == 404
+
+
+def test_bytes_count_as_activity(client: tuple[App, dict[str, str]]) -> None:
+    app, h = client
+    pid = upload(app, h)[1]["id"]
+    app.last_seen = 0.0
+    get_bytes(app, h, pid, "offset=0&length=1")
+    assert app.last_seen > 0.0
+
+
+def test_bytes_evicted_with_page(client: tuple[App, dict[str, str]]) -> None:
+    app, h = client
+    ids = [upload(app, h, name=f"f{i}")[1]["id"] for i in range(appmod.MAX_PAGES + 1)]
+    assert get_bytes(app, h, ids[0], "offset=0&length=1")[0] == 404
+    assert get_bytes(app, h, ids[-1], "offset=0&length=1")[0] == 200
+
+
+def test_budget_counts_html_and_bytes(client: tuple[App, dict[str, str]], monkeypatch: pytest.MonkeyPatch) -> None:
+    app, h = client
+    cost = len(rep.report(DATA, "a")) + len(DATA)
+    monkeypatch.setattr(appmod, "MAX_PAGES_BYTES", 3 * cost)
+    ids = [upload(app, h, name="a")[1]["id"] for _ in range(5)]
+    assert len(names(app, h)) == 3
+    assert get_bytes(app, h, ids[1], "offset=0&length=1")[0] == 404
+    assert get_bytes(app, h, ids[2], "offset=0&length=1")[0] == 200
+
+
+def test_page_over_the_budget_is_held_without_its_bytes(
+    client: tuple[App, dict[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, h = client
+    monkeypatch.setattr(appmod, "MAX_PAGES_BYTES", len(rep.report(DATA, "a")) + len(DATA) - 1)
+    pid = upload(app, h, name="a")[1]["id"]
+    assert call(app, "GET", f"/r/{pid}/page", h)[0] == 200
+    assert get_bytes(app, h, pid, "offset=0&length=1")[0] == 410

@@ -34,6 +34,75 @@
     --lm-infer-line: var(--infer-line, #fbbf24);
   }
 }
+/* The kit's variables (kit/, CONTRACT.md): the hex view, file strip and search box; same rule as above, in blocks of their own */
+:where(.lm) {
+  --lm-hx-mm-bg: var(--hx-mm-bg, #f3f5f8);
+  --lm-hx-mm-zero: var(--hx-mm-zero, #eceff4);
+  --lm-hx-mm-sec: var(--hx-mm-sec, #1c2330cc);
+  --lm-hx-mm-box: var(--hx-mm-box, #ffffff8c);
+  --lm-hx-mm-box-line: var(--hx-mm-box-line, #1d4ed8);
+  --lm-hx-fold: var(--hx-fold, #f1f3f7);
+  --lm-hx-hover: var(--hx-hover, #f59e0b55);
+  --lm-hx-zero: var(--hx-zero, #929297);
+  --lm-hx-print: var(--hx-print, #097b8f);
+  --lm-hx-mm-print: var(--hx-mm-print, #2b9bb0);
+  --lm-hx-ctrl: var(--hx-ctrl, #b3590a);
+  --lm-hx-mm-ctrl: var(--hx-mm-ctrl, #e09a3e);
+  --lm-hx-ff: var(--hx-ff, #a21657);
+  --lm-hx-mm-ff: var(--hx-mm-ff, #db4f86);
+  --lm-hx-high: var(--hx-high, #594a97);
+  --lm-hx-mm-high: var(--hx-mm-high, #8a7fc0);
+  --lm-hx-ent-0: var(--hx-ent-0, #eceff4);
+  --lm-hx-ent-1: var(--hx-ent-1, #bfe0e6);
+  --lm-hx-ent-2: var(--hx-ent-2, #63b6c6);
+  --lm-hx-ent-3: var(--hx-ent-3, #e3a24a);
+  --lm-hx-ent-4: var(--hx-ent-4, #d9466f);
+  --lm-hx-ent-5: var(--hx-ent-5, #9f1239);
+  --lm-hx-s0: var(--hx-s0, #2563eb17);
+  --lm-hx-s1: var(--hx-s1, #0d948824);
+  --lm-hx-s2: var(--hx-s2, #d9770622);
+  --lm-hx-s3: var(--hx-s3, #db277720);
+  --lm-hx-s4: var(--hx-s4, #7c3aed1c);
+  --lm-hx-s5: var(--hx-s5, #65a30d22);
+  --lm-warn: var(--warn, #d97706);
+  --lm-chip-bg: var(--chip-bg, #2563eb1f);
+  --lm-range-pick: var(--range-pick, #d9770655);
+}
+@media (prefers-color-scheme: dark) {
+  :where(.lm) {
+    --lm-hx-mm-bg: var(--hx-mm-bg, #151920);
+    --lm-hx-mm-zero: var(--hx-mm-zero, #1d222b);
+    --lm-hx-mm-sec: var(--hx-mm-sec, #e4e8efcc);
+    --lm-hx-mm-box: var(--hx-mm-box, #ffffff40);
+    --lm-hx-mm-box-line: var(--hx-mm-box-line, #8fb6ff);
+    --lm-hx-fold: var(--hx-fold, #1d222b);
+    --lm-hx-hover: var(--hx-hover, #fbbf2455);
+    --lm-hx-zero: var(--hx-zero, #697180);
+    --lm-hx-print: var(--hx-print, #6cd8e3);
+    --lm-hx-mm-print: var(--hx-mm-print, #3fa9bb);
+    --lm-hx-ctrl: var(--hx-ctrl, #ebb34f);
+    --lm-hx-mm-ctrl: var(--hx-mm-ctrl, #c98a36);
+    --lm-hx-ff: var(--hx-ff, #f27aa6);
+    --lm-hx-mm-ff: var(--hx-mm-ff, #d9578a);
+    --lm-hx-high: var(--hx-high, #ae9fdf);
+    --lm-hx-mm-high: var(--hx-mm-high, #6f66a6);
+    --lm-hx-ent-0: var(--hx-ent-0, #1d222b);
+    --lm-hx-ent-1: var(--hx-ent-1, #1f4b55);
+    --lm-hx-ent-2: var(--hx-ent-2, #2a8b9c);
+    --lm-hx-ent-3: var(--hx-ent-3, #cf8f35);
+    --lm-hx-ent-4: var(--hx-ent-4, #df5580);
+    --lm-hx-ent-5: var(--hx-ent-5, #ff9cbc);
+    --lm-hx-s0: var(--hx-s0, #6ea0ff1f);
+    --lm-hx-s1: var(--hx-s1, #2dd4bf1f);
+    --lm-hx-s2: var(--hx-s2, #fbbf241c);
+    --lm-hx-s3: var(--hx-s3, #f472b61f);
+    --lm-hx-s4: var(--hx-s4, #a78bfa1f);
+    --lm-hx-s5: var(--hx-s5, #a3e6351a);
+    --lm-warn: var(--warn, #fbbf24);
+    --lm-chip-bg: var(--chip-bg, #6ea0ff22);
+    --lm-range-pick: var(--range-pick, #fbbf2466);
+  }
+}
 /* clip, not hidden, where supported: .lm is then no scroll container, so the readout can stick to the viewport */
 .lm { width: 100%; min-width: 0; max-width: 100%; overflow: hidden; overflow: clip; }
 .lm-svg { display: block; max-width: 100%; font: 11px var(--lm-mono); user-select: none; }

@@ -7,6 +7,8 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
 | Id | Schema file | Emitted by |
 |---|---|---|
 | `format-inspector/layout@1` | `tools/format-inspector/schema/layout-1.schema.json` | `prosector inspect --json`, `python -m format_inspector layout`, `format_inspector.layout()` |
+| `content-reader/hashes@1` | `tools/content-reader/schema/hashes-1.schema.json` | `python -m content_reader hashes`, `content_reader.hashes()` |
+| `content-reader/strings@1` | `tools/content-reader/schema/strings-1.schema.json` | `python -m content_reader strings`, `content_reader.strings()` |
 | `disassembler/listing@1` | `tools/disassembler/schema/listing-1.schema.json` | `prosector disasm --json`, `python -m disassembler listing`, `disassembler.disassemble().model` |
 | `disassembler/listing-index@1` | described in `tools/disassembler/README.md` (The listing) | `--idx`, `disassemble().index` |
 
@@ -20,7 +22,15 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
   `tests/test_layout_plug.py` fails when the mirror and the schema differ in the schema id, the region kinds, or any
   object's field names and required-ness. Its props, its exports (`LayoutMap`, `LayoutKey`, `./model`, `./scale`,
   `./invisible`, `./inspector.css`) and its theming variables (`--lm-*`, `tools/format-inspector/README.md` →
-  Theming contract) are part of the contract too.
+  Theming contract) are part of the contract too. So are the kit's exports (`./viewer/kit`: `HexView`, `FileStrip`,
+  `SearchBar`, `Pager` and the rest of `viewer/kit/index.ts`) and its variables: `--lm-chip-bg`, `--lm-range-pick`,
+  `--lm-warn` and the `--lm-hx-*` set (hex byte classes `zero print ctrl ff high` and their `mm-` minimap shades,
+  `mm-bg mm-sec mm-box mm-box-line`, `fold`, `hover`, entropy ramp `ent-0`..`ent-5`, section tints `s0`..`s5`). Each
+  defaults to the host's token with the name minus `lm-` (`--lm-hx-fold` ← `--hx-fold`), then to a light or dark value
+  in `inspector.css`. The kit's elements read them from an ancestor `.lm`. And the views (`./viewer/views`:
+  `HexExplorer`, `Strings`, `HashesCard`, `RegionDetail`, `RegionsTable`, with their props and the rest of
+  `viewer/views/index.ts`) with `./viewer/content` (the TypeScript mirror of hashes@1 and strings@1); each view's
+  root carries `lm`.
 - The readable text of `prosector inspect` and `disasm`, and the page of `prosector report`, are for people. They are
   not part of the contract and may change in any release.
 
@@ -29,7 +39,9 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
    positions, wording or view hints. A host may build its own viewer from the JSON alone
    (`tests/test_tiers.py` draws a map from nothing else).
 2. **`viewer/scale.ts`** (pure TypeScript, no React) is optional: the size and position maths a map needs.
-3. **`viewer/LayoutMap`** with its props, its exports and the `--lm-*` variables is optional: a ready-made map.
+3. **`viewer/LayoutMap`** with its props, its exports and the `--lm-*` variables is optional: a ready-made map. So
+   are the kit (`viewer/kit`) and the views (`viewer/views`: hex, strings, digests, regions), which the report page
+   is built from.
 
 prosector's own UI (`src/prosector`, `report/`) is a contract for no one.
 
@@ -54,7 +66,7 @@ A breaking change to the viewer's props, exports or `--lm-*` variables is a new 
 3. Each step is in `CHANGELOG.md`, with the reason.
 
 ## Versions and how to pin
-- One version for the whole repository: the three Python packages, the viewer and the tag `v<version>` move together.
+- One version for the whole repository: the four Python packages, the viewer and the tag `v<version>` move together.
 - Before 1.0, a minor release (0.x) may bring a new `@n+1` (as above, `@n` kept); a patch release (0.x.y) never does.
 - Pin a release tag, the Python packages and the viewer from the same tag, and check in your own tests the schema ids
   you read and, if you rely on exact output, a recorded output of a file you build yourself.

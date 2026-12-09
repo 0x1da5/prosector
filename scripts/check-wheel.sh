@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the three wheels, checks the report's script is inside prosector's, installs them into a fresh venv and runs
-# `prosector inspect`, `disasm` and `report` on a test ELF built from source. Run after `npm run build`.
+# Builds the four wheels, checks the report's script is inside prosector's, installs them into a fresh venv and runs
+# `prosector inspect`, `disasm` and `report` and the content-reader module on a test ELF built from source. Run after `npm run build`.
 # Usage: scripts/check-wheel.sh [work dir]   (default: a temporary dir; the venv, the ELF and the page go there)
 # It deletes and rebuilds dist/ in the checkout.
 set -euo pipefail
@@ -32,6 +32,8 @@ bin=$work/venv/bin
 "$bin/prosector" disasm --json "$work/a.elf" | "$bin/python" -c 'import json,sys; print("disasm --json:", json.load(sys.stdin)["schema"])'
 "$bin/prosector" report "$work/a.elf" -o "$work/a.html"
 grep -q 'prosectorReport' "$work/a.html" || { echo "the page has no viewer script" >&2; exit 1; }
+"$bin/python" -m content_reader hashes "$work/a.elf" | "$bin/python" -c 'import json,sys; print("hashes:", json.load(sys.stdin)["schema"])'
+"$bin/python" -m content_reader strings "$work/a.elf" | "$bin/python" -c 'import json,sys; print("strings:", json.load(sys.stdin)["schema"])'
 echo "report: $work/a.html ($(wc -c <"$work/a.html") bytes), the viewer's script inside"
 # the app and the menu entry from the installed wheel
 XDG_DATA_HOME="$work/data" "$bin/prosector" desktop-install

@@ -1,4 +1,4 @@
-/* The report page around the map (report.py writes its HTML). The map keeps its own default palette (the viewer's
+/* The report page around the views (report.py writes its HTML). The views keep their own default palette (the viewer's
    --lm-* fallbacks, light or dark by prefers-color-scheme); the page's colours below match it. */
 :root {
   --r-fg: #1c2330; --r-muted: #5b6578; --r-bg: #ffffff; --r-panel: #f7f8fa; --r-line: #dfe3ea; --r-accent: #2563eb;
@@ -15,8 +15,33 @@ body {
 }
 .r-head h1 { margin: 0; font: 600 clamp(18px, 1vw + 14px, 28px)/1.25 var(--r-mono); overflow-wrap: anywhere; }
 .r-sub { margin: 4px 0 0; color: var(--r-muted); font-size: .9em; overflow-wrap: anywhere; }
-.r-sec { margin-top: clamp(18px, 2.5vw, 36px); border-top: 1px solid var(--r-line); padding-top: 4px; }
-.r-sec h2 { font-size: 1.15em; margin: 10px 0 8px; }
+[hidden] { display: none !important; }
+/* the tabs: the chosen one underlined in the accent, the others muted */
+.r-tabs { display: flex; gap: 4px; margin-top: clamp(14px, 2vw, 28px); border-bottom: 1px solid var(--r-line); }
+.r-tabs [role=tab] {
+  font: inherit; font-weight: 600; color: var(--r-muted); background: none; border: 0; border-bottom: 3px solid transparent;
+  padding: 6px 14px 5px; margin-bottom: -1px; cursor: pointer;
+}
+.r-tabs [role=tab]:hover { color: var(--r-fg); }
+.r-tabs [role=tab][aria-selected=true] { color: var(--r-fg); border-bottom-color: var(--r-accent); }
+.r-tabs [role=tab]:focus-visible, .r-views button:focus-visible { outline: 2px solid var(--r-accent); outline-offset: 2px; }
+.r-panel { padding-top: 12px; }
+.r-panel > * + * { margin-top: 14px; }
+/* Anatomy: the regions table beside the selected region's fields (stacked when narrow) */
+.r-regions { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; align-items: start; margin: 14px 0; }
+.r-regions .lm-regions { max-height: 22rem; overflow: auto; }
+.r-regions .r-cap { margin: 0; }
+@media (max-width: 900px) { .r-regions { grid-template-columns: minmax(0, 1fr); } }
+/* Body: the view buttons, one pressed */
+.r-views { display: flex; gap: 0; }
+.r-views button {
+  font: inherit; font-size: .92em; color: var(--r-muted); background: var(--r-panel); border: 1px solid var(--r-line);
+  padding: 4px 14px; cursor: pointer;
+}
+.r-views button + button { border-left: 0; }
+.r-views button:first-child { border-radius: 6px 0 0 6px; }
+.r-views button:last-child { border-radius: 0 6px 6px 0; }
+.r-views button[aria-pressed=true] { color: var(--r-bg); background: var(--r-accent); border-color: var(--r-accent); }
 .r-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 16px; margin: 0 0 12px; }
 .r-facts dt { color: var(--r-muted); }
 .r-facts dd { margin: 0; font-family: var(--r-mono); font-size: .92em; overflow-wrap: anywhere; }

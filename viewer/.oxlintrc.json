@@ -22,9 +22,10 @@
               "**",
               "!react",
               "!react/jsx-runtime",
-              "!./*"
+              "!./**",
+              "!../**"
             ],
-            "message": "The layout map viewer may import only 'react' and files in its own folder (./). See README.md, 'The viewer'."
+            "message": "The layout map viewer may import only 'react' and files inside the viewer folder (./ and ../ within it). See README.md, 'The viewer'."
           }
         ]
       }

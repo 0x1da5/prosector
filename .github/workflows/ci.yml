@@ -16,7 +16,7 @@ env:
 
 jobs:
   python:
-    # each package alone, with only its own dependencies installed (format-inspector has none; the disassembler adds
+    # each package alone, with only its own dependencies installed (format-inspector and content-reader have none; the disassembler adds
     # Capstone), then the whole workspace from the root (the command, the report, the plug and boundary checks)
     name: python (${{ matrix.package }})
     runs-on: ubuntu-24.04
@@ -25,6 +25,7 @@ jobs:
       matrix:
         include:
           - { package: format-inspector, dir: tools/format-inspector, sync: --package format-inspector }
+          - { package: content-reader, dir: tools/content-reader, sync: --package content-reader }
           - { package: disassembler, dir: tools/disassembler, sync: --package disassembler }
           - { package: prosector, dir: ., sync: --all-packages }
     steps:

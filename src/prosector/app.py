@@ -31,9 +31,11 @@ if TYPE_CHECKING:
 
 MAX_UPLOAD = 512 * 1024 * 1024
 MAX_PAGES = 8  # report pages held, newest kept
-MAX_PAGES_BYTES = 256 * 1024 * 1024  # and at most this much html
+MAX_PAGES_BYTES = 256 * 1024 * 1024  # and at most this much html and file bytes together
+MAX_WINDOW = 4096  # bytes of a held file given per read
 NAME_MAX = 255
-PREFIX_RE = re.compile(r"/r/([^/]*)(/page)?")
+PREFIX_RE = re.compile(r"/r/([^/]*)(/page|/bytes)?")
+NUM_RE = re.compile(r"[0-9]{1,15}", re.ASCII)
 HELLO_MAX = 256  # bytes read for the launch token; a longer body is not one
 
 CSP_NONE = "default-src 'none'"
@@ -61,7 +63,8 @@ class App:
         self._serving = False
         self.on_hello: Callable[[], None] | None = None  # called once, when the launch token is traded
         self.busy = 0  # uploads being handled (the idle stop never fires while any is)
-        self.pages: OrderedDict[str, tuple[str, str]] = OrderedDict()  # id -> (shown name, page html)
+        # id -> (shown name, page html, file bytes; None when the file was too big to keep beside its page)
+        self.pages: OrderedDict[str, tuple[str, str, bytes | None]] = OrderedDict()
         self._work = threading.Semaphore(2)
         self._server = Server(self, port)
         self.port: int = self._server.server_address[1]
@@ -105,14 +108,15 @@ class App:
             if (spent and now - self.last_seen >= idle_s) or (not spent and now - started >= grace_s):
                 return False
 
-    def add_page(self, name: str, page: str) -> str:
+    def add_page(self, name: str, page: str, data: bytes = b"") -> str:
         pid = secrets.token_urlsafe(9)
+        held = data if len(page) + len(data) <= MAX_PAGES_BYTES else None  # one page never exceeds the budget
         with self.lock:
-            self.pages[pid] = (name, page)
-            total = sum(len(p) for _, p in self.pages.values())
+            self.pages[pid] = (name, page, held)
+            total = sum(len(p) + len(d or b"") for _, p, d in self.pages.values())
             while len(self.pages) > 1 and (len(self.pages) > MAX_PAGES or total > MAX_PAGES_BYTES):
-                _, (_, old) = self.pages.popitem(last=False)
-                total -= len(old)
+                _, (_, old, old_data) = self.pages.popitem(last=False)
+                total -= len(old) + len(old_data or b"")
         return pid
 
     def make_page(self, data: bytes, name: str) -> str:
@@ -187,7 +191,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         route = self.routes.get((self.command, path))
         m = PREFIX_RE.fullmatch(path) if self.command == "GET" else None
-        # /r/<id> is the public shell, /r/<id>/page needs the session
+        # /r/<id> is the public shell, /r/<id>/page and /r/<id>/bytes need the session
         public = m.group(2) is None if m else route is not None and route[1]
         # The Host and POST checks come first, for every path, so a foreign page learns nothing.
         refused = self.app.gate(self, public=public)
@@ -198,8 +202,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(404, {"error": "not found"})
             elif m.group(2) is None:
                 self.route_shell(m.group(1))
-            else:
+            elif m.group(2) == "/page":
                 self.route_page(m.group(1))
+            else:
+                self.route_bytes(m.group(1))
         elif route is None:
             self._text(404, "not found")
         else:
@@ -250,6 +256,28 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send(200, entry[1].encode(), "text/html; charset=utf-8", "frame-ancestors 'self'")
 
+    def route_bytes(self, pid: str) -> None:
+        """`data[offset:offset+length]` of a held file: at most MAX_WINDOW bytes; the numbers are plain digits."""
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
+        vals = [q.get("offset", []), q.get("length", [])]
+        if not all(len(v) == 1 and NUM_RE.fullmatch(v[0]) for v in vals):
+            self._json(400, {"error": "bad request", "detail": "offset and length are whole numbers"})
+            return
+        offset, length = int(vals[0][0]), int(vals[1][0])
+        if not 1 <= length <= MAX_WINDOW:
+            self._json(400, {"error": "bad request", "detail": f"length is 1 to {MAX_WINDOW}"})
+            return
+        with self.app.lock:
+            entry = self.app.pages.get(pid)
+        if entry is None:
+            self._json(404, {"error": "not found"})
+        elif entry[2] is None:  # the file was too big to keep beside its page
+            self._json(410, {"error": "bytes not held"})
+        elif offset >= len(entry[2]):
+            self._json(416, {"error": "past the end"})
+        else:
+            self._send(200, entry[2][offset : offset + length], "application/octet-stream", CSP_NONE)
+
     def route_file(self) -> None:
         try:
             n = int(self.headers.get("Content-Length", ""))
@@ -281,9 +309,7 @@ class Handler(BaseHTTPRequestHandler):
                 print(f"prosector app: report failed: {type(e).__name__}: {shown(str(e))}", file=sys.stderr)
                 self._json(500, {"error": "report failed", "detail": type(e).__name__})
                 return
-            finally:
-                data = b""
-            self._json(200, {"id": self.app.add_page(name, page)})
+            self._json(200, {"id": self.app.add_page(name, page, data)})
         except OSError:  # a timeout or reset while reading
             self.close_connection = True
         finally:

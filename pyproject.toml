@@ -7,7 +7,7 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-dependencies = ["format-inspector==0.2.0", "disassembler==0.2.0"]
+dependencies = ["format-inspector==0.2.0", "disassembler==0.2.0", "content-reader==0.2.0"]
 
 [project.urls]
 Source = "https://github.com/0x1da5/prosector"
@@ -27,11 +27,12 @@ artifacts = ["src/prosector/_bundle/*"] # built by `npm run build`, not committe
 packages = ["src/prosector"]
 
 [tool.uv.workspace]
-members = ["tools/format-inspector", "tools/disassembler"]
+members = ["tools/format-inspector", "tools/disassembler", "tools/content-reader"]
 
 [tool.uv.sources]
 format-inspector = { workspace = true }
 disassembler = { workspace = true }
+content-reader = { workspace = true }
 
 [dependency-groups]
 dev = ["pytest", "pyright", "ruff"]
@@ -39,11 +40,11 @@ dev = ["pytest", "pyright", "ruff"]
 [tool.pytest.ini_options]
 addopts = "--import-mode=importlib"
 markers = ["slow: a long test (seconds)", "perf: a timing budget; flaky on a loaded machine"]
-testpaths = ["tests", "tools/format-inspector/tests", "tools/disassembler/tests"]
+testpaths = ["tests", "tools/format-inspector/tests", "tools/disassembler/tests", "tools/content-reader/tests"]
 
 [tool.pyright]
-strict = ["src", "tools/format-inspector/src", "tools/disassembler/src"]
-include = ["src", "tests", "tools/format-inspector/src", "tools/format-inspector/tests", "tools/disassembler/src", "tools/disassembler/tests"]
+strict = ["src", "tools/format-inspector/src", "tools/disassembler/src", "tools/content-reader/src"]
+include = ["src", "tests", "tools/format-inspector/src", "tools/format-inspector/tests", "tools/disassembler/src", "tools/disassembler/tests", "tools/content-reader/src", "tools/content-reader/tests"]
 # tests/ builds its ELFs with the disassembler's test helper (tests/conftest.py puts it on the path)
 executionEnvironments = [{ root = "tests", extraPaths = ["tools/disassembler/tests"] }, { root = "." }]
 

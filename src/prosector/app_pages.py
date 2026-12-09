@@ -154,6 +154,31 @@ save.onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
+// The byte proxy. The frame has an opaque origin and no session, so it asks here by postMessage; only its own
+// window is heard, only `bytes` requests with whole numbers in range, at most 8 at once, only for this page's id.
+const WINDOW = 4096, INFLIGHT = 8, whole = (n) => Number.isSafeInteger(n) && n >= 0;
+const WHY = { 416: "past the end", 404: "not held", 410: "bytes not held" };
+let pending = 0;
+const answer = (to, id, ok, rest, transfer = []) => to.postMessage({ prosector: 1, id, ok, ...rest }, "*", transfer);
+addEventListener("message", async (e) => {
+  const m = e.data;
+  if (e.source !== frame.contentWindow || !m || m.prosector !== 1 || m.kind !== "bytes" || !whole(m.id)) return;
+  const to = e.source, no = (reason) => answer(to, m.id, false, { reason });
+  if (!whole(m.offset) || !Number.isSafeInteger(m.length) || m.length < 1 || m.length > WINDOW) return no("bad request");
+  if (pending >= INFLIGHT) return no("busy");
+  pending++;
+  try {
+    const r = await api(`/r/${id}/bytes?offset=${m.offset}&length=${m.length}`);
+    if (!r.ok) return no(WHY[r.status] || "refused");
+    const bytes = await r.arrayBuffer();
+    answer(to, m.id, true, { bytes }, [bytes]);
+  } catch {
+    no("unreachable");
+  } finally {
+    pending--;
+  }
+});
+frame.onload = () => frame.contentWindow.postMessage({ prosector: 1, hello: true }, "*");
 (async () => {
   if (!sessionStorage.getItem(S)) return stop(NOSESSION);
   const [list, page] = await Promise.all([api("/pages"), api(`/r/${id}/page`)]).catch(() => []);

@@ -1,27 +1,33 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { ELF } from './elf'
 
-// A real page: `prosector report` on a small ELF built here with struct (the format inspector's test helper), opened
-// over file:// with its own CSP. Fails on any policy violation, page error, console error or request. The harness page
-// (harness.ts) has no CSP, so only this test sees what the real page's policy blocks.
+// Real pages: `prosector report` on files built here (a small ELF made with struct by the format inspector's test
+// helper, and plain byte patterns), opened over file:// with their own CSP. Each fails on any policy violation, page
+// error, console error or request. The harness page (harness.ts) has no CSP, so only these tests see what the real
+// page's policy blocks.
 const ROOT = join(__dirname, '..', '..')
 const hasUv = spawnSync('uv', ['--version']).status === 0
+const uv = (...args: string[]) => execFileSync('uv', ['run', '--no-sync', ...args], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] })
 
-test('a page written by prosector report loads nothing and breaks no rule of its policy', async ({ page }) => {
-  test.skip(!hasUv, 'uv is not installed: this test writes its page with `uv run prosector report`')
+/** Writes `bytes` (the small ELF when omitted) and its report page into a new folder; the page's file:// URL. */
+function reportOf(name: string, bytes?: Buffer): string {
   const dir = mkdtempSync(join(tmpdir(), 'prosector-page-'))
-  const elf = join(dir, 'small.elf')
-  const html = join(dir, 'small.html')
-  const uv = (...args: string[]) => execFileSync('uv', ['run', '--no-sync', ...args], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] })
-  uv('python', '-I', '-c', ELF, join(ROOT, 'tools', 'format-inspector', 'tests'), elf)
-  uv('prosector', 'report', elf, '-o', html)
+  const file = join(dir, name)
+  const html = join(dir, `${name}.html`)
+  if (bytes) writeFileSync(file, bytes)
+  else uv('python', '-I', '-c', ELF, join(ROOT, 'tools', 'format-inspector', 'tests'), file)
+  uv('prosector', 'report', file, '-o', html)
+  return pathToFileURL(html).href
+}
 
-  const url = pathToFileURL(html).href
+/** Opens `url`, collecting every policy violation, page error, console error and other request into the list. */
+async function open(page: Page, url: string): Promise<string[]> {
   const problems: string[] = []
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
   page.on('console', (m) => {
@@ -34,12 +40,143 @@ test('a page written by prosector report loads nothing and breaks no rule of its
     document.addEventListener('securitypolicyviolation', (e) => console.error(`policy violation: ${e.violatedDirective} ${e.blockedURI}`)),
   )
   await page.goto(url)
-  const map = page.locator('#prosector-layout .lm')
-  await expect(map.locator('svg.lm-svg')).toBeVisible()
-  // a pick and the key, so their code paths run under the policy too
-  await map.locator('[data-region^="shdr:"][data-column="file"]').first().click()
-  await expect(map.getByRole('status')).toHaveText('.text selected')
-  await page.locator('details.r-key summary').click()
-  await expect(page.locator('.lm-key')).toBeVisible()
-  expect(problems).toEqual([])
+  return problems
+}
+
+const tab = (page: Page, name: 'Anatomy' | 'Body') => page.getByRole('tablist').getByRole('tab', { name })
+const panel = (page: Page, name: 'Anatomy' | 'Body') => page.locator(`[role=tabpanel][aria-labelledby="r-tab-${name.toLowerCase()}"]`)
+const view = (page: Page, name: 'Strings' | 'Hex' | 'Disassembly') => panel(page, 'Body').getByRole('group', { name: 'view' }).getByRole('button', { name })
+
+/** The sentence a saved page shows for bytes past the ones it holds. */
+const NOT_HELD = 'These bytes are not in this saved page (it holds the first 4 MiB).'
+const MiB = 1024 * 1024
+
+test.describe('real pages', () => {
+  test.skip(!hasUv, 'uv is not installed: these tests write their pages with `uv run prosector report`')
+
+  test('a page written by prosector report loads nothing and breaks no rule of its policy', async ({ page }) => {
+    const problems = await open(page, reportOf('small.elf'))
+    // Anatomy first and selected: the map, its key, the regions, the selected one's detail, the hex there
+    await expect(tab(page, 'Anatomy')).toHaveAttribute('aria-selected', 'true')
+    const anatomy = panel(page, 'Anatomy')
+    const map = anatomy.locator('#prosector-layout .lm').first()
+    await expect(map.locator('svg.lm-svg')).toBeVisible()
+    await map.locator('[data-region^="shdr:"][data-column="file"]').first().click()
+    await expect(anatomy.getByTestId('layout-detail').locator('.lm-detail-name')).toHaveText('.text')
+    await expect(anatomy.getByTestId('regions-table').locator('tr.sel')).toContainText('.text')
+    await expect(anatomy.getByTestId('hex-explorer').getByTestId('hx-hoverline')).toContainText('0x78 (120)')
+    await anatomy.getByTestId('regions-table').locator('tr[data-region="shdr:2"] button').click()
+    await expect(anatomy.getByTestId('layout-detail').locator('.lm-detail-name')).toHaveText('.shstrtab')
+    await page.locator('details.r-key summary').click()
+    await expect(page.locator('.lm-key')).toBeVisible()
+    // Body: the digests, the facts, then the views; the listing is today's table
+    await tab(page, 'Body').click()
+    await expect(anatomy).toBeHidden()
+    const body = panel(page, 'Body')
+    await expect(body.getByTestId('id-sha256')).toBeVisible()
+    await expect(body.locator('dl.r-facts').first()).toContainText('ELF')
+    await expect(view(page, 'Strings')).toHaveAttribute('aria-pressed', 'true')
+    await expect(body.getByTestId('str-row')).toHaveCount(2)
+    await view(page, 'Disassembly').click()
+    await expect(body.getByTestId('strings-view')).toBeHidden()
+    await expect(body.locator('table.r-listing')).toContainText('xor')
+    await view(page, 'Hex').click()
+    await expect(body.getByTestId('hex-explorer').locator('.hx-row[data-start="0"] .h')).toContainText('7f 45 4c 46')
+    expect(problems).toEqual([])
+  })
+
+  test('the tabs switch by click and by arrow keys within the tablist', async ({ page }) => {
+    const problems = await open(page, reportOf('small.elf'))
+    await expect(page.getByRole('tab')).toHaveCount(2)
+    await expect(tab(page, 'Anatomy')).toHaveAttribute('tabindex', '0')
+    await expect(tab(page, 'Body')).toHaveAttribute('tabindex', '-1')
+    await expect(panel(page, 'Body')).toBeHidden()
+    await tab(page, 'Anatomy').focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(tab(page, 'Body')).toBeFocused()
+    await expect(tab(page, 'Body')).toHaveAttribute('aria-selected', 'true')
+    await expect(tab(page, 'Anatomy')).toHaveAttribute('aria-selected', 'false')
+    await expect(panel(page, 'Body')).toBeVisible()
+    await expect(panel(page, 'Anatomy')).toBeHidden()
+    await page.keyboard.press('ArrowRight') // wraps
+    await expect(tab(page, 'Anatomy')).toBeFocused()
+    await expect(panel(page, 'Anatomy')).toBeVisible()
+    await page.keyboard.press('ArrowLeft')
+    await expect(tab(page, 'Body')).toBeFocused()
+    await page.keyboard.press('Home')
+    await expect(tab(page, 'Anatomy')).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('End')
+    await expect(tab(page, 'Body')).toHaveAttribute('aria-selected', 'true')
+    await tab(page, 'Anatomy').click()
+    await expect(panel(page, 'Anatomy')).toBeVisible()
+    expect(problems).toEqual([])
+  })
+
+  test('a string offset selects its region and places Hex there', async ({ page }) => {
+    const problems = await open(page, reportOf('small.elf'))
+    await tab(page, 'Body').click()
+    const body = panel(page, 'Body')
+    await body.getByTestId('str-row').filter({ hasText: '.text' }).getByRole('button', { name: '0x179' }).click()
+    await expect(view(page, 'Hex')).toHaveAttribute('aria-pressed', 'true')
+    await expect(body.getByTestId('hex-explorer').getByTestId('hx-hoverline')).toContainText("0x179 (377) · byte 0x2e '.'")
+    await tab(page, 'Anatomy').click()
+    await expect(panel(page, 'Anatomy').getByTestId('layout-detail').locator('.lm-detail-name')).toHaveText('.shstrtab')
+    expect(problems).toEqual([])
+  })
+
+  test('hex past the prefix: a saved page says it does not hold those bytes', async ({ page }) => {
+    const bytes = Buffer.alloc(4 * MiB + 0x2000)
+    bytes.write('tail-of-the-file', 4 * MiB + 0x1000, 'latin1')
+    bytes.write('head', 0x10, 'latin1')
+    const problems = await open(page, reportOf('big.bin', bytes))
+    await tab(page, 'Body').click()
+    const body = panel(page, 'Body')
+    await expect(body.locator('.r-notes')).toContainText('bytes in the page: 4,194,304 of 4,202,496 shown')
+    await body.getByTestId('str-row').filter({ hasText: 'tail-of-the-file' }).getByRole('button', { name: '0x401000' }).click()
+    const hex = body.getByTestId('hex-explorer')
+    await expect(hex.locator('.empty')).toHaveText(NOT_HELD)
+    // inside the prefix the bytes are there
+    await hex.getByRole('textbox', { name: 'go to offset' }).fill('0x10')
+    await hex.getByRole('textbox', { name: 'go to offset' }).press('Enter')
+    await expect(hex.locator('.hx-row[data-start="16"] .h')).toContainText('68 65 61 64')
+    await expect(hex.locator('.empty')).toHaveCount(0)
+    expect(problems).toEqual([])
+  })
+
+  const A0 = Buffer.alloc(MiB)
+  A0.fill('A\x00', 'latin1')
+  for (const [name, bytes, check] of [
+    ['empty', Buffer.alloc(0), { strings: 'no strings of 4 or more characters', hex: null }],
+    ['one byte', Buffer.from([0x7f]), { strings: 'no strings of 4 or more characters', hex: '7f' }],
+    ['1 MiB of A\\x00', A0, { strings: '… 524,288 chars', hex: '41 00 41 00' }],
+  ] as const)
+    test(`tiny and dense files: ${name}`, async ({ page }) => {
+      const problems = await open(page, reportOf('file.bin', bytes))
+      await expect(panel(page, 'Anatomy').locator('#prosector-layout .lm').first()).toBeVisible()
+      await expect(panel(page, 'Anatomy').getByTestId('hex-view')).toBeVisible()
+      await tab(page, 'Body').click()
+      const body = panel(page, 'Body')
+      await expect(body.getByTestId('id-sha256')).toContainText(createHash('sha256').update(bytes).digest('hex'))
+      await expect(body.getByTestId('strings-view')).toContainText(check.strings)
+      await view(page, 'Hex').click()
+      const hex = body.getByTestId('hex-explorer')
+      await expect(hex).toBeVisible()
+      if (check.hex) await expect(hex.locator('.hx-row[data-start="0"] .h')).toContainText(check.hex)
+      else await expect(hex.getByTestId('hx-status')).toHaveText('')
+      await view(page, 'Disassembly').click()
+      await expect(body.getByText('No instructions were decoded.')).toBeVisible()
+      expect(problems).toEqual([])
+    })
+
+  for (const colorScheme of ['light', 'dark'] as const)
+    test(`the tabs and panels in ${colorScheme}: the page's own colours`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme })
+      const problems = await open(page, reportOf('small.elf'))
+      const on = await tab(page, 'Anatomy').evaluate((e) => getComputedStyle(e).borderBottomColor)
+      const off = await tab(page, 'Body').evaluate((e) => getComputedStyle(e).borderBottomColor)
+      expect(on).not.toBe(off) // the selected tab is marked by more than its text
+      const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      expect(bg).toBe(colorScheme === 'dark' ? 'rgb(24, 28, 36)' : 'rgb(255, 255, 255)')
+      expect(problems).toEqual([])
+    })
 })

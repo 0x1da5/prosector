@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "content-reader/strings@1",
+  "title": "content-reader strings, version 1",
+  "description": "Facts only. Runs of [\\x20-\\x7e] as ASCII and as UTF-16LE, any alignment, sorted by (offset, encoding). value is clipped to 4096 chars (bytes and chars keep the true size); at most 200000 strings and 8 MiB of kept characters in all (a limit of what strings records where either bites); total is null where the scan stopped before counting.",
+  "type": "object",
+  "required": [
+    "schema",
+    "parser",
+    "file_size",
+    "errors",
+    "limits",
+    "min_length",
+    "encodings",
+    "strings"
+  ],
+  "properties": {
+    "schema": {
+      "const": "content-reader/strings@1"
+    },
+    "parser": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "file_size": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "min_length": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "encodings": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "ascii",
+          "utf-16le"
+        ]
+      }
+    },
+    "strings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "offset",
+          "encoding",
+          "chars",
+          "bytes",
+          "value"
+        ],
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "encoding": {
+            "enum": [
+              "ascii",
+              "utf-16le"
+            ]
+          },
+          "chars": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "value": {
+            "type": "string",
+            "pattern": "^[\\x20-\\x7e]*$"
+          }
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "limits": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/limit"
+      }
+    }
+  },
+  "$defs": {
+    "limit": {
+      "type": "object",
+      "required": [
+        "what",
+        "shown",
+        "total"
+      ],
+      "properties": {
+        "what": {
+          "enum": [
+            "strings",
+            "value",
+            "time"
+          ]
+        },
+        "shown": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

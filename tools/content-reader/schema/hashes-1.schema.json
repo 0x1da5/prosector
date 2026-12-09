@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "content-reader/hashes@1",
+  "title": "content-reader hashes, version 1",
+  "description": "Facts only. Digests are lower-case hex.",
+  "type": "object",
+  "required": [
+    "schema",
+    "parser",
+    "file_size",
+    "errors",
+    "limits",
+    "md5",
+    "sha1",
+    "sha256"
+  ],
+  "properties": {
+    "schema": {
+      "const": "content-reader/hashes@1"
+    },
+    "parser": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "file_size": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "md5": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "sha1": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "limits": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/limit"
+      }
+    }
+  },
+  "$defs": {
+    "limit": {
+      "type": "object",
+      "required": [
+        "what",
+        "shown",
+        "total"
+      ],
+      "properties": {
+        "what": {
+          "enum": [
+            "strings",
+            "value",
+            "time"
+          ]
+        },
+        "shown": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}
