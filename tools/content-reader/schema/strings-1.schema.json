@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "content-reader/strings@1",
   "title": "content-reader strings, version 1",
-  "description": "Facts only. Runs of [\\x20-\\x7e] as ASCII and as UTF-16LE, any alignment, sorted by (offset, encoding). value is clipped to 4096 chars (bytes and chars keep the true size); total is null where the scan stopped before counting.",
+  "description": "Facts only. Runs of [\\x20-\\x7e] as ASCII and as UTF-16LE, any alignment, sorted by (offset, encoding). value is clipped to 4096 chars (bytes and chars keep the true size); at most 200000 strings and 8 MiB of kept characters in all (a limit of what strings records where either bites); total is null where the scan stopped before counting.",
   "type": "object",
   "required": [
     "schema",

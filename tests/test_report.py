@@ -7,6 +7,7 @@ import hashlib
 import html
 import json
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -185,8 +186,6 @@ def test_hostile_string_values_stay_inside_their_element() -> None:
 
 @pytest.mark.usefixtures("stub_bundle")
 def test_report_size_bounded() -> None:
-    import time
-
     data = b"abcd\x00" * ((32 << 20) // 5 + 1)
     data = data[: 32 << 20]
     t = time.monotonic()
@@ -196,3 +195,9 @@ def test_report_size_bounded() -> None:
     s = _json_el(p, "strings")
     assert any(lim["what"] == "strings" for lim in s["limits"])
     assert "strings:" in html.unescape(p)
+    # long runs split by NULs pass the count and value caps: the total text cap bounds the page
+    data = (b"A" * 4096 + b"\0") * ((24 << 20) // 4097)
+    p = rep.report(data, "runs.bin")
+    assert len(p.encode()) < 20 << 20
+    s = _json_el(p, "strings")
+    assert [lim["what"] for lim in s["limits"]].count("strings") == 1

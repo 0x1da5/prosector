@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from content_reader import __version__, hashes, strings
+from content_reader.strings import MAX_TEXT
 
 SCHEMAS = Path(__file__).parents[1] / "schema"
 
@@ -75,6 +76,38 @@ def test_time_budget_keeps_a_prefix_of_the_full_answer() -> None:
     cut = strings(data, time_s=0.0001)
     full = strings(data)["strings"]
     assert cut["strings"] == full[: len(cut["strings"])]
+
+
+def test_text_cap_stops_keeping_strings() -> None:
+    kept = MAX_TEXT // 4096
+    m = strings((b"A" * 4096 + b"\0") * (kept + 5))
+    assert len(m["strings"]) == kept
+    assert sum(len(s["value"]) for s in m["strings"]) == MAX_TEXT
+    assert [x["what"] for x in m["limits"]] == ["strings"]
+    assert m["limits"][0] == {"what": "strings", "shown": kept, "total": None}
+
+
+def test_both_caps_at_once_give_one_strings_entry() -> None:
+    m = strings(b"abcd\0" * 200_001 + (b"B" * 4096 + b"\0") * 3000)  # the count cap bites first, then no text is left
+    assert [x["what"] for x in m["limits"]] == ["strings"]
+    assert m["limits"][0]["shown"] == len(m["strings"]) == 200_000
+
+
+def test_a_budget_that_ends_in_the_first_pass_still_keeps_a_prefix() -> None:
+    data = b"abcd\x00" * 4_000_000
+    cut = strings(data, time_s=0.05)
+    full = strings(data)["strings"]
+    assert cut["strings"] and cut["strings"] == full[: len(cut["strings"])]
+    (lim,) = [x for x in cut["limits"] if x["what"] == "time"]
+    assert lim["shown"] == len(cut["strings"]) > 0
+
+
+@pytest.mark.parametrize("bad", ["nan", "inf", "-1", "0", "x"])
+def test_cli_refuses_bad_time_budgets(tmp_path: Path, bad: str) -> None:
+    p = tmp_path / "f"
+    p.write_bytes(b"abcd")
+    r = run("strings", str(p), "--time-budget", bad)
+    assert r.returncode == 2 and r.stdout == ""
 
 
 def test_values_are_printable_ascii_only() -> None:

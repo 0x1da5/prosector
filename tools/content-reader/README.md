@@ -31,7 +31,7 @@ first byte), `encoding`, `chars`, `bytes` (the true size), `value` (printable AS
 
 | `limits[].what` | Cap | Effect |
 |---|---|---|
-| `strings` | 200,000 | the first 200,000 by offset are kept (`shown` 200000, `total` null) |
+| `strings` | 200,000 strings, 8 MiB of kept characters (`value`s summed) | the first ones by offset are kept (`shown`: how many, `total` null); one entry whichever cap bit |
 | `value` | 4,096 characters | `value` is clipped; `chars` and `bytes` keep the true size (`total`: the longest run) |
 | `time` | `time_s` | the scan stopped; the strings before the point it reached are kept (`shown`: how many) |
 

@@ -13,6 +13,17 @@ from .hashes import hashes
 from .strings import strings
 
 
+def seconds(text: str) -> float:
+    """A `--time-budget`: a finite number of seconds above 0."""
+    try:
+        s = float(text)
+    except ValueError:
+        s = 0.0
+    if not (0 < s < float("inf")):  # also refuses nan
+        raise argparse.ArgumentTypeError(f"must be a number of seconds above 0, not {text!r}")
+    return s
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="content-reader", description="Content facts about a file's bytes.")
     ap.add_argument("--version", action="version", version=f"content-reader {__version__}")
@@ -20,7 +31,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("hashes", help="print the MD5, SHA-1 and SHA-256 digests as JSON").add_argument("path")
     sp = sub.add_parser("strings", help="print the printable ASCII and UTF-16LE strings as JSON")
     sp.add_argument("path")
-    sp.add_argument("--time-budget", type=float, metavar="S", help="stop scanning after S seconds (recorded in limits)")
+    sp.add_argument(
+        "--time-budget", type=seconds, metavar="S", help="stop scanning after S seconds, above 0 (recorded in limits)"
+    )
     args = ap.parse_args(argv)
     try:
         data = read_file(args.path)
