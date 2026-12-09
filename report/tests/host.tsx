@@ -40,12 +40,13 @@ const STRINGS = fixtureStrings()
 
 function Views({ name }: { name: ViewName }) {
   const [place, setPlace] = useState<number | null>(null)
+  const [opened, setOpened] = useState<number | null>(null)
   const [selected, setSelected] = useState<string | null>('shdr:1')
   const region = exampleModel.regions.find((r) => r.id === selected)
   return (
     <>
       {name === 'hex' && <HexExplorer source={SOURCE} size={HEX_SIZE} layout={exampleModel} onPlace={setPlace} help={<span>fixture help</span>} />}
-      {name === 'strings' && <Strings data={STRINGS} layout={exampleModel} onPlace={setPlace} rowAttrs={(s) => ({ 'data-host': String(s.offset) })} />}
+      {name === 'strings' && <Strings data={STRINGS} layout={exampleModel} onPlace={setPlace} onOpen={setOpened} rowAttrs={(s) => ({ 'data-host': String(s.offset) })} />}
       {name === 'hashes' && <HashesCard hashes={fixtureHashes} />}
       {name === 'region' && (
         <>
@@ -60,6 +61,7 @@ function Views({ name }: { name: ViewName }) {
           <Strings data={HOSTILE_STRINGS} layout={HOSTILE} />
         </>
       )}
+      <output data-testid="host-open">{opened ?? ''}</output>
       <output data-testid="host-place">{place ?? ''}</output>
       <output data-testid="host-selected">{selected ?? ''}</output>
     </>

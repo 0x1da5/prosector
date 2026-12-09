@@ -1,10 +1,12 @@
-"""`prosector report`: one self-contained HTML page with the layout map and the disassembly listing.
+"""`prosector report`: one self-contained HTML page in two tabs. Anatomy: the layout map, the regions and the hex view.
+Body: the digests, the facts, the strings, the hex view and the disassembly listing.
 
 Everything is inline: the viewer's built script and CSS (`_bundle/`, from `report/` with `npm run build`), the layout
-model as JSON text, the listing as an HTML table. A Content-Security-Policy lets the page load nothing and run only
-the inlined script (by its hash). Every string from the file is text, never markup: the HTML parts are escaped here
-after `shown`, the model goes in as JSON inside a `type="application/json"` script with `<`, `>` and `&` escaped,
-and the viewer renders it with React, which writes text nodes."""
+model, digests, strings and the first bytes as JSON text, the facts and the listing as HTML. A Content-Security-Policy
+lets the page load nothing and run only the inlined script (by its hash). Every string from the file is text, never
+markup: the HTML parts are escaped here after `shown`, the JSON goes inside `type="application/json"` scripts with `<`,
+`>` and `&` escaped, and the viewer renders it with React, which writes text nodes. Without the script the panels
+show one after the other (the script hides the one not chosen)."""
 
 from __future__ import annotations
 
@@ -135,6 +137,7 @@ def report(data: bytes, name: str, lines: int | None = None, time_s: float | Non
     if prefix["length"] < len(data):
         extra.append({"what": "bytes in the page", "shown": prefix["length"], "total": len(data)})
     cap = LINES if lines is None else max(0, lines)
+    facts = [f for f in layout_facts(model) if f[0] != "size"]  # the digests card above says the size
     name = shown(name)
     title = f"prosector · {name}"
     csp = f"default-src 'none'; script-src {inline_hash(js)}; style-src {inline_hash(css)}; base-uri 'none'; form-action 'none'"
@@ -152,17 +155,31 @@ def report(data: bytes, name: str, lines: int | None = None, time_s: float | Non
 </head>
 <body>
 <header class="r-head"><h1>{_e(name)}</h1><p class="r-sub">{_e(sub)}</p></header>
+<nav class="r-tabs" role="tablist" aria-label="parts of the page" hidden>
+<button type="button" role="tab" id="r-tab-anatomy" aria-controls="r-anatomy" aria-selected="true" tabindex="0">Anatomy</button>
+<button type="button" role="tab" id="r-tab-body" aria-controls="r-body" aria-selected="false" tabindex="-1">Body</button>
+</nav>
 <main>
-<section class="r-sec" aria-labelledby="r-layout"><h2 id="r-layout">Layout</h2>
-{_dl(layout_facts(model))}
-{_notes({"limits": [*(model.get("limits") or []), *extra]})}
+<section id="r-anatomy" class="r-panel" role="tabpanel" aria-labelledby="r-tab-anatomy">
 <div id="prosector-layout" class="r-map"></div>
-<noscript><p class="r-cap">The layout map needs JavaScript; prosector inspect prints the same facts as text.</p></noscript>
+<noscript><p class="r-cap">The map, the regions and the hex view need JavaScript; prosector inspect prints the same facts as text.</p></noscript>
 </section>
-<section class="r-sec" aria-labelledby="r-code"><h2 id="r-code">Code</h2>
+<section id="r-body" class="r-panel" role="tabpanel" aria-labelledby="r-tab-body">
+<div id="prosector-hashes" class="r-hashes"></div>
+{_dl(facts)}
+{_notes({"limits": [*(model.get("limits") or []), *extra]})}
+<div class="r-views" role="group" aria-label="view" hidden>
+<button type="button" data-view="strings" aria-pressed="true">Strings</button>
+<button type="button" data-view="hex" aria-pressed="false">Hex</button>
+<button type="button" data-view="disassembly" aria-pressed="false">Disassembly</button>
+</div>
+<div id="r-view-strings" class="r-view"><div id="prosector-strings"></div></div>
+<div id="r-view-hex" class="r-view"><div id="prosector-hex"></div></div>
+<div id="r-view-disassembly" class="r-view">
 {_dl(disasm_facts(walk.model))}
 {_notes(walk.model)}
 {_listing(walk.model, walk.tsv, cap)}
+</div>
 </section>
 </main>
 <script type="application/json" id="prosector-layout-data">{_json_text(model)}</script>

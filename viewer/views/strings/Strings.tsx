@@ -2,7 +2,8 @@
  * substring, Aa: match case) with an encoding choice; its matches are lit in the rows. Each row shows the string, then
  * its offset, the region of the layout that owns it and its encoding. Beside the list, the file-offset strip: a tick
  * per string at its offset by encoding, the filter's hits in the lane, and the rows in view as the box; a click moves
- * the list there. `at`: open at that offset. Every value is shown as text. */
+ * the list there. `at`: open at that offset; `onOpen`: an offset is a button that hands it to the host. Every
+ * value is shown as text. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FileStrip, Hl, InertText, NO_SEARCH, Pager, SearchBar, type Range, type SearchSpec, type StripMark, type TickBins, type Zoom } from '../../kit'
 import type { StringEncoding, StringItem, StringsData } from '../../content'
@@ -21,6 +22,8 @@ export interface StringsProps {
   at?: number
   /** told the offset of the first string in view as the reader scrolls (and the place a strip click asks for) */
   onPlace?: (off: number) => void
+  /** a click on a string's offset (its button): the host shows the bytes there; without it the offset is text */
+  onOpen?: (off: number) => void
   /** attributes the host adds to each row (`data-*`, `aria-*`) */
   rowAttrs?: (s: StringItem) => Record<string, string>
   help?: ReactNode
@@ -33,7 +36,7 @@ function limitWords(l: StringsData['limits'][number]): string {
   return `the time budget ran out after ${plural(l.shown, 'string')}: later offsets not read`
 }
 
-export function Strings({ data, layout, at, onPlace, rowAttrs, help }: StringsProps) {
+export function Strings({ data, layout, at, onPlace, onOpen, rowAttrs, help }: StringsProps) {
   const [applied, setApplied] = useState<SearchSpec>(NO_SEARCH)
   const [enc, setEnc] = useState<StringEncoding | null>(null)
   // what to show: a page by index, or (`at`) the page holding a file offset, scrolled to it
@@ -206,7 +209,13 @@ export function Strings({ data, layout, at, onPlace, rowAttrs, help }: StringsPr
                     )}
                   </span>
                   <span className="str-meta">
-                    <span className="mono str-off">{toHex(s.offset)}</span>
+                    {onOpen ? (
+                      <button type="button" className="mono str-off" title="show the bytes here" onClick={() => onOpen(s.offset)}>
+                        {toHex(s.offset)}
+                      </button>
+                    ) : (
+                      <span className="mono str-off">{toHex(s.offset)}</span>
+                    )}
                     {where !== null && (
                       <>
                         {' '}

@@ -39,6 +39,9 @@
 .strs-list .str-v .mono { font-size: 13px; color: var(--lm-fg); white-space: pre-wrap; }
 .strs-list .str-clip { margin-left: 6px; font-size: 11.5px; color: var(--lm-muted); white-space: nowrap; }
 .strs-list .str-meta { font-size: 11.5px; color: var(--lm-muted); text-align: right; white-space: nowrap; }
+.strs-list button.str-off { all: unset; cursor: pointer; color: var(--lm-fg); text-decoration: underline dotted; text-underline-offset: 2px; }
+.strs-list button.str-off:hover { text-decoration-style: solid; }
+.strs-list button.str-off:focus-visible { outline: 2px solid var(--lm-chip); outline-offset: 1px; }
 @media (max-width: 720px) {
   .strs-list li { grid-template-columns: minmax(0, 1fr); }
   .strs-list .str-meta { text-align: left; white-space: normal; }

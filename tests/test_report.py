@@ -49,6 +49,20 @@ def test_the_page_loads_nothing_and_runs_only_its_own_script() -> None:
 
 
 @pytest.mark.usefixtures("stub_bundle")
+def test_the_page_is_two_tabs_anatomy_chosen_with_the_facts_and_listing_in_body() -> None:
+    p = page()
+    nav = re.search(r'<nav class="r-tabs" role="tablist"[^>]*>(.*?)</nav>', p, re.S).group(1)  # type: ignore[union-attr]
+    tabs = re.findall(r'role="tab"[^>]*aria-selected="(true|false)"[^>]*>(\w+)<', nav)
+    assert tabs == [("true", "Anatomy"), ("false", "Body")]
+    anatomy, body = p.split('<section id="r-anatomy"')[1].split('<section id="r-body"')
+    assert 'id="prosector-layout"' in anatomy and "r-facts" not in anatomy
+    assert body.index('id="prosector-hashes"') < body.index('class="r-facts"') < body.index('role="group"')
+    assert '<table class="r-listing">' in body.split('id="r-view-disassembly"')[1]
+    # no panel is hidden in the markup: without the script both show; the script hides the one not chosen
+    assert all("hidden" not in tag for tag in re.findall(r'<section id="r-[a-z]+"[^>]*>', p))
+
+
+@pytest.mark.usefixtures("stub_bundle")
 def test_every_string_from_the_file_is_text() -> None:
     p = page(name=EVIL)
     body = p.split("<body>")[1]

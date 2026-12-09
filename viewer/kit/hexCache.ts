@@ -35,6 +35,9 @@ export function windowErrorIn(id: string, start: number, end: number): string | 
  * recorded as failed), so a late answer never evicts a window that is in view; if it is wanted again it is read again. */
 const wanted = new Map<symbol, Set<string>>()
 const isWanted = (k: string) => [...wanted.values()].some((s) => s.has(k))
+/** Each mounted hook's re-render: an answer re-renders every hook that wants its window (two views over one source
+ * share a read, and the one that did not start it must still see it arrive). */
+const renders = new Map<symbol, () => void>()
 
 export type ByteAt = (offset: number) => number | null
 
@@ -57,13 +60,12 @@ export function useHexWindows(source: HexSource, rangeStart: number, rangeEnd: n
     read.current = source.read
   })
   const [ver, setVer] = useState(0)
-  const mounted = useRef(true)
   const id = useRef(Symbol('hex-windows'))
   useEffect(() => {
-    mounted.current = true
     const me = id.current
+    renders.set(me, () => setVer((v) => v + 1))
     return () => {
-      mounted.current = false
+      renders.delete(me)
       wanted.delete(me)
     }
   }, [])
@@ -108,7 +110,7 @@ export function useHexWindows(source: HexSource, rangeStart: number, rangeEnd: n
         })
         .finally(() => {
           pending.delete(k)
-          if (mounted.current) setVer((v) => v + 1)
+          for (const [who, keys] of wanted) if (keys.has(k)) renders.get(who)?.()
         })
     }
   }, [sid, wantKey, size])

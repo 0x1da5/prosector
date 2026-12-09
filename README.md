@@ -2,8 +2,8 @@
 
 prosector looks at an ELF file's bytes without running them and tells you what is there: how the file sits on disk
 and how a loader would map it, and the instructions a deterministic walk reaches from its entry point, symbols and
-init arrays. It prints readable text, versioned JSON, or one self-contained HTML page with a disk-to-memory map and
-the listing.
+init arrays. It prints readable text, versioned JSON, or one self-contained HTML page with a disk-to-memory map, a
+hex view, the strings and the listing.
 
 It reports facts only. It never runs, loads or emulates its input, and every header it reads is bounds-checked, so it
 is meant for files you do not trust. A broken or crafted header becomes an entry in the model's `errors[]` or
@@ -16,7 +16,7 @@ is meant for files you do not trust. A broken or crafted header becomes an entry
 | content-reader | `tools/content-reader/` | the digests (MD5, SHA-1, SHA-256) and the printable ASCII and UTF-16LE strings; schemas `content-reader/hashes@1`, `content-reader/strings@1`. Standard library only |
 | the command | `src/prosector/` | `prosector inspect`, `disasm`, `report` over both tools; `app` and `desktop-install`, a window and a menu icon for `report` |
 | viewer | `viewer/` | the layout map, a React component for `format-inspector/layout@1` |
-| report page | `report/` | the script `prosector report` inlines: the viewer mounted on the page's model |
+| report page | `report/` | the script `prosector report` inlines: the viewer's views mounted on the page's data |
 
 ## Install
 Not on PyPI yet. Python 3.12+ and [uv](https://docs.astral.sh/uv/).
@@ -70,7 +70,7 @@ prosector inspect a.out                    # the layout as text: regions, loader
 prosector inspect --json a.out             # format-inspector/layout@1
 prosector disasm a.out                     # what the walk covered, then the listing with walk roots and gaps
 prosector disasm --json a.out --tsv a.tsv --idx a.idx   # disassembler/listing@1, plus the listing and its index
-prosector report a.out -o a.html           # one HTML page: the layout map and the listing (--lines N, default 10,000)
+prosector report a.out -o a.html           # one HTML page: map, hex, strings, listing (--lines N, default 10,000)
 ```
 
 - `--json` hands over to the tool's own CLI, so the JSON is byte for byte what `python -m format_inspector layout` or
@@ -85,6 +85,13 @@ prosector report a.out -o a.html           # one HTML page: the layout map and t
   does an output file that cannot be written or names the input file. A file that is not ELF is said so and exits 0.
 
 ### The report page
+Two tabs. **Anatomy:** the disk-to-memory map and its key, the table of regions, the selected region's fields, and a
+hex view placed at its bytes. **Body:** the digests (SHA-256; MD5 and SHA-1 under "more hashes"), the file's facts and
+the page's limits, then three views: **Strings** (printable ASCII and UTF-16LE runs, a plain-text filter, a click on
+an offset selects its region and shows the bytes there in Hex), **Hex** and **Disassembly** (the listing). The page
+holds the file's first 4 MiB; a saved page says so for bytes past them, while in `prosector app` the page reads them
+from the app.
+
 One file with everything inline. It loads nothing: its Content-Security-Policy allows no request and runs only its own
 script, by hash. Names from the file are escaped in the HTML, carried as JSON text to the map and written by React as
 text nodes. The listing on the page stops at `--lines` instructions and says so; `prosector disasm` prints all of it.
@@ -169,9 +176,8 @@ own light or dark palette (`tools/format-inspector/README.md`, "Theming contract
 ## Roadmap
 - **0.2:** lenses, small pure rules over the tools' facts (with the interface they plug into), once the facts they read
   ship here too.
-- Neutral tools for strings, entropy and hashes.
+- A neutral tool for entropy (strings and hashes are in content-reader).
 - PE support, with its own design.
-- A hex view in the report.
 
 ## Security
 See `SECURITY.md`. Please report problems privately.

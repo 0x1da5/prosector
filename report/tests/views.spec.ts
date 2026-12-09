@@ -52,6 +52,16 @@ test('strings: the next page, the owning region, markup shown as text, a clipped
   expect(errors).toEqual([])
 })
 
+test('strings: a click on an offset tells the host (onOpen); without onOpen the offset is plain text', async ({ page }) => {
+  const errors = await openView(page, 'strings')
+  await rows(page).filter({ hasText: 'abc-0' }).first().getByRole('button', { name: '0x100' }).click()
+  await expect(page.getByTestId('host-open')).toHaveText('256')
+  expect(errors).toEqual([])
+  await openView(page, 'hostile')
+  await expect(page.getByTestId('str-row').locator('.str-off')).toHaveText(/^0x[0-9a-f]+$/)
+  await expect(page.getByTestId('str-row').getByRole('button')).toHaveCount(0)
+})
+
 test('strings: the strip shows the ticks and a click there moves the list', async ({ page }) => {
   const errors = await openView(page, 'strings')
   const strip = page.getByTestId('strs-strip')

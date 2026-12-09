@@ -16,6 +16,15 @@ viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 - viewer: the kit (`viewer/kit/`, export `./viewer/kit`): the hex view, the file-offset strip with its mark lane, the
   search box, match highlight and pager. Its colours are new `--lm-*` variables (`--lm-hx-*` for byte classes, the
   minimap and the entropy ramp) with light and dark defaults in `inspector.css`.
+- viewer: `Strings` takes `onOpen(offset)`; with it each string's offset is a button that hands the offset to the host.
+
+### Changed
+- report: the page is two tabs. Anatomy: the map and its key, the regions table, the selected region's fields and a
+  hex view at its bytes. Body: the digests, the facts and limits, then the views Strings, Hex and Disassembly (the
+  listing as before). A string's offset selects its region and shows the bytes in Hex. Bytes past the 4 MiB the page
+  holds come from the app in `prosector app`; a saved page says it does not hold them.
+- viewer/kit: two hex views over one source share each read, and both now see it arrive (the one that did not start
+  it was not told).
 
 ## 0.2.0 (2026-12-08)
 Schemas unchanged (`@1`). Some `@1` outputs change where a fact was wrong (`CONTRACT.md`: a fix that makes a fact true

@@ -27,7 +27,10 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
   `--lm-warn` and the `--lm-hx-*` set (hex byte classes `zero print ctrl ff high` and their `mm-` minimap shades,
   `mm-bg mm-sec mm-box mm-box-line`, `fold`, `hover`, entropy ramp `ent-0`..`ent-5`, section tints `s0`..`s5`). Each
   defaults to the host's token with the name minus `lm-` (`--lm-hx-fold` ← `--hx-fold`), then to a light or dark value
-  in `inspector.css`. The kit's elements read them from an ancestor `.lm`.
+  in `inspector.css`. The kit's elements read them from an ancestor `.lm`. And the views (`./viewer/views`:
+  `HexExplorer`, `Strings`, `HashesCard`, `RegionDetail`, `RegionsTable`, with their props and the rest of
+  `viewer/views/index.ts`) with `./viewer/content` (the TypeScript mirror of hashes@1 and strings@1); each view's
+  root carries `lm`.
 - The readable text of `prosector inspect` and `disasm`, and the page of `prosector report`, are for people. They are
   not part of the contract and may change in any release.
 
@@ -36,7 +39,9 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
    positions, wording or view hints. A host may build its own viewer from the JSON alone
    (`tests/test_tiers.py` draws a map from nothing else).
 2. **`viewer/scale.ts`** (pure TypeScript, no React) is optional: the size and position maths a map needs.
-3. **`viewer/LayoutMap`** with its props, its exports and the `--lm-*` variables is optional: a ready-made map.
+3. **`viewer/LayoutMap`** with its props, its exports and the `--lm-*` variables is optional: a ready-made map. So
+   are the kit (`viewer/kit`) and the views (`viewer/views`: hex, strings, digests, regions), which the report page
+   is built from.
 
 prosector's own UI (`src/prosector`, `report/`) is a contract for no one.
 

@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -15,6 +15,7 @@ const uv = (...args: string[]) => spawnSync('uv', ['run', '--no-sync', ...args],
 let app: ChildProcess | undefined
 let launch = ''
 let elf = ''
+let big = '' // past the 4 MiB a saved page holds: the frame reads its tail through the wrapper
 let size = -1 // the file's length, for the one request that is refused on purpose
 
 test.beforeAll(async () => {
@@ -23,6 +24,10 @@ test.beforeAll(async () => {
   elf = join(dir, 'small.elf')
   const made = uv('python', '-I', '-c', ELF, join(ROOT, 'tools', 'format-inspector', 'tests'), elf)
   expect(made.status).toBe(0)
+  big = join(dir, 'big.bin')
+  const bytes = Buffer.alloc(4 * 1024 * 1024 + 0x2000)
+  bytes.write('tail-of-the-file', 4 * 1024 * 1024 + 0x1000, 'latin1')
+  writeFileSync(big, bytes)
   app = spawn('uv', ['run', '--no-sync', 'prosector', 'app', '--no-browser'], { cwd: ROOT, detached: true, stdio: ['ignore', 'pipe', 'inherit'] })
   launch = await new Promise<string>((resolve, reject) => {
     let out = ''
@@ -150,5 +155,22 @@ test('from the launch page to a report, under the pages\' policies', async ({ pa
   await page.locator('input[type=file]').setInputFiles({ name: 'folder.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('x') })
   await expect(page.getByText('This is a folder, or a file the browser cannot read')).toBeVisible()
   await expect(page.getByText('could not reach its app')).toHaveCount(0)
+
+  // hex past the prefix: a page holds the first 4 MiB; in the app its frame reads the rest through the wrapper
+  await page.goto(new URL('/', page.url()).href)
+  await page.locator('input[type=file]').setInputFiles(big)
+  await page.waitForURL(/\/r\/[A-Za-z0-9_-]+$/)
+  const before = bytesRequests.length
+  await frame.getByRole('tab', { name: 'Body' }).click()
+  const body = frame.locator('[role=tabpanel][aria-labelledby="r-tab-body"]')
+  await body.getByTestId('str-row').filter({ hasText: 'tail-of-the-file' }).getByRole('button', { name: '0x401000' }).click()
+  const hex = body.getByTestId('hex-explorer')
+  await expect(hex.locator(`.hx-row[data-start="${0x401000}"] .h`)).toContainText('74 61 69 6c 2d 6f 66 2d')
+  await expect(hex.locator('.empty')).toHaveCount(0)
+  const asked = bytesRequests.slice(before)
+  expect(asked.length).toBeGreaterThan(0)
+  // only what the page does not hold is asked for
+  for (const u of asked) expect(Number(new URL(u).searchParams.get('offset'))).toBeGreaterThanOrEqual(4 * 1024 * 1024)
   expect(problems).toEqual([])
 })
+
