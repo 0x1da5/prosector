@@ -43,6 +43,7 @@ type Prefix = { offset: number; length: number; file_size: number; base64: strin
 
 const NOT_IN_PAGE = 'These bytes are not in this saved page (it holds the first 4 MiB).'
 const IN_FLIGHT = 8 // the wrapper answers a ninth request at once with "busy": the rest wait here
+const BUSY_TRIES = 4 // a "busy" answer (a timed-out request may still count at the wrapper) is asked again, this many times
 const WAIT_MS = 20_000 // a request the wrapper never answers fails after this
 
 type Done = (b: Uint8Array | Error) => void
@@ -54,8 +55,8 @@ class FrameProxy {
   private hello = false
   private listeners = new Set<() => void>()
   private next = 1
-  private waiting = new Map<number, { length: number; done: Done }>()
-  private queue: { offset: number; length: number; done: Done }[] = []
+  private waiting = new Map<number, { offset: number; length: number; tries: number; done: Done; again: () => void }>()
+  private queue: { offset: number; length: number; tries: number; done: Done }[] = []
 
   constructor() {
     if (window.parent === window) return // opened on its own: no wrapper
@@ -74,7 +75,8 @@ class FrameProxy {
       const w = typeof msg.id === 'number' ? this.waiting.get(msg.id) : undefined
       if (!w) return
       this.waiting.delete(msg.id as number)
-      if (msg.ok === true && msg.bytes instanceof ArrayBuffer) w.done(new Uint8Array(msg.bytes).slice(0, w.length))
+      if (msg.ok !== true && msg.reason === 'busy' && w.tries < BUSY_TRIES) w.again()
+      else if (msg.ok === true && msg.bytes instanceof ArrayBuffer) w.done(new Uint8Array(msg.bytes).slice(0, w.length))
       else w.done(new Error(`the app could not read these bytes (${typeof msg.reason === 'string' ? msg.reason.slice(0, 80) : 'no reason given'})`))
       this.pump()
     })
@@ -88,21 +90,30 @@ class FrameProxy {
 
   read(offset: number, length: number): Promise<Uint8Array> {
     return new Promise((resolve, reject) => {
-      this.queue.push({ offset, length, done: (b) => (b instanceof Error ? reject(b) : resolve(b)) })
+      this.queue.push({ offset, length, tries: 1, done: (b) => (b instanceof Error ? reject(b) : resolve(b)) })
       this.pump()
     })
   }
 
   private pump() {
     while (this.waiting.size < IN_FLIGHT && this.queue.length) {
-      const { offset, length, done } = this.queue.shift()!
+      const { offset, length, tries, done } = this.queue.shift()!
       const id = this.next++
       const timer = setTimeout(() => {
         if (!this.waiting.delete(id)) return
         done(new Error('the app did not answer for these bytes'))
         this.pump()
       }, WAIT_MS)
-      this.waiting.set(id, { length, done: (b) => (clearTimeout(timer), done(b)) })
+      const again = () => {
+        clearTimeout(timer)
+        setTimeout(() => {
+          this.queue.unshift({ offset, length, tries: tries + 1, done })
+          this.pump()
+        }, 150 * tries)
+      }
+      this.waiting.set(id, { offset, length, tries, done: (b) => (clearTimeout(timer), done(b)), again })
+      // '*': the frame's origin is opaque (no origin to name); the request carries only an offset and a length, and the
+      // wrapper checks the frame itself.
       window.parent.postMessage({ prosector: 1, id, kind: 'bytes', offset, length }, '*')
     }
   }
