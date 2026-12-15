@@ -31,7 +31,7 @@ export function fixtureStrings(): StringsData {
   }
   return {
     schema: 'content-reader/strings@1',
-    parser: { name: 'content-reader', version: '0.2.0' },
+    parser: { name: 'content-reader', version: '0.3.0' },
     file_size: 0x22a0,
     min_length: 4,
     encodings: ['ascii', 'utf-16le'],
@@ -43,7 +43,7 @@ export function fixtureStrings(): StringsData {
 
 export const fixtureHashes: HashesData = {
   schema: 'content-reader/hashes@1',
-  parser: { name: 'content-reader', version: '0.2.0' },
+  parser: { name: 'content-reader', version: '0.3.0' },
   file_size: HEX_SIZE,
   md5: '0123456789abcdef0123456789abcdef',
   sha1: '0123456789abcdef0123456789abcdef01234567',

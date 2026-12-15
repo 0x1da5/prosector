@@ -64,7 +64,7 @@ def test_inspect_text(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Non
         f"sha256 {hashlib.sha256(raw).hexdigest()}",
         "format ELF64 little endian, type EXEC, x86-64 (0x3e)",
         "entry 0x400100 in .text (shdr:1)",
-        "schema format-inspector/layout@1 (format-inspector 0.2.0)",
+        "schema format-inspector/layout@1 (format-inspector 0.3.0)",
     ]
     assert any(ln.startswith("regions (") for ln in lines) and any(ln.startswith("loader mappings (2)") for ln in lines)
     assert any(ln.split()[:3] == ["shdr:1", "section", ".text"] for ln in lines)
@@ -141,7 +141,7 @@ def test_unreadable_path_and_dash_names(tmp_path: Path, capsys: pytest.CaptureFi
 def test_version(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["--version"])
-    assert capsys.readouterr().out.startswith("prosector 0.2.0 (format-inspector ")
+    assert capsys.readouterr().out.startswith("prosector 0.3.0 (format-inspector ")
 
 
 def test_the_command_words_facts_only() -> None:

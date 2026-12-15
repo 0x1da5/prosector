@@ -9,6 +9,11 @@ It reports facts only. It never runs, loads or emulates its input, and every hea
 is meant for files you do not trust. A broken or crafted header becomes an entry in the model's `errors[]` or
 `limits[]`, never a crash.
 
+**[Try a live report](https://0x1da5.github.io/prosector/demo.html)**: the page `prosector report` writes, for a small
+C program ([`site/demo.c`](site/demo.c)).
+
+![The Anatomy tab: the file on disk beside how a loader maps it, the regions table and the selected region's fields](assets/anatomy.png)
+
 | Part | Path | What |
 |---|---|---|
 | format-inspector | `tools/format-inspector/` | the layout: regions, loader mappings, entry, page slack, gaps, overlay; schema `format-inspector/layout@1`. Standard library only |
@@ -92,6 +97,8 @@ an offset selects its region and shows the bytes there in Hex), **Hex** and **Di
 holds the file's first 4 MiB; a saved page says so for bytes past them, while in `prosector app` the page reads them
 from the app.
 
+![The Body tab: digests, facts, and the strings with each one's offset and region](assets/body.png)
+
 One file with everything inline. It loads nothing: its Content-Security-Policy allows no request and runs only its own
 script, by hash. Names from the file are escaped in the HTML, carried as JSON text to the map and written by React as
 text nodes. The listing on the page stops at `--lines` instructions and says so; `prosector disasm` prints all of it.
@@ -158,7 +165,7 @@ It is not on npm. A project that hosts it installs this repository at a release 
 files are the viewer's sources) and imports `prosector/viewer`:
 
 ```
-npm install --save-exact "github:0x1da5/prosector#v0.2.0"
+npm install --save-exact "github:0x1da5/prosector#v0.3.0"
 ```
 
 Theming: the map reads only `--lm-*` CSS variables, each defaulting to a host token of the same name and then to its
@@ -169,9 +176,13 @@ own light or dark palette (`tools/format-inspector/README.md`, "Theming contract
   `uv run ruff format --check`. Each tool also checks alone from its own folder.
 - Browser part: `npm run lint`, `npm run typecheck`, `npm test` (builds the page's script, then the viewer's unit tests
   and its browser tests on a harness page: the built script on an empty page, mounted on fixture models).
-- Test ELFs are built with `struct` around hand-assembled bytes. No binary is committed.
+- Test ELFs are built with `struct` around hand-assembled bytes. No executable is committed; the only binary files
+  are the README's two screenshots in `assets/`.
+- The site: `scripts/site.sh <dir>` compiles `site/demo.c` (a C compiler and a built bundle are needed) and writes the
+  front page and the demo report into `<dir>`; `node scripts/screenshots.mjs <dir>` remakes `assets/*.png` from it.
 - CI (`.github/workflows/ci.yml`) runs all of it, builds the wheels and checks the page's script is inside. A `v*` tag
-  also runs `.github/workflows/release.yml`, which does the same build and attaches the wheels to the release.
+  also runs `.github/workflows/release.yml`, which does the same build and attaches the wheels to the release, and `.github/workflows/pages.yml`, which builds the site and publishes it on
+  GitHub Pages.
 
 ## Roadmap
 - **0.2:** lenses, small pure rules over the tools' facts (with the interface they plug into), once the facts they read

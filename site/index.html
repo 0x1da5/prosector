@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>prosector</title>
+<style>
+:root{--fg:#1c2330;--mu:#5b6578;--bg:#fff;--li:#dfe3ea;--ac:#2563eb;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--fg:#e4e8ef;--mu:#97a1b3;--bg:#181c24;--li:#2a303b;--ac:#6ea0ff}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:clamp(16px,4vw,48px)}
+h1{font:700 clamp(28px,4vw,40px)/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0 0 10px}
+p{margin:0 0 14px}.mu{color:var(--mu)}
+a{color:var(--ac)}
+.go{display:inline-block;margin:6px 12px 6px 0;padding:9px 18px;border-radius:8px;border:1px solid var(--ac);text-decoration:none;font-weight:600}
+.go.main{background:var(--ac);color:#fff}
+figure{margin:28px 0}figcaption{color:var(--mu);font-size:.92em;margin-top:6px}
+img{width:100%;height:auto;border:1px solid var(--li);border-radius:8px}
+code{font-size:.92em}
+</style>
+</head>
+<body>
+<main>
+  <h1>prosector</h1>
+  <p>prosector reads an ELF file's bytes without running them and shows what is there: how the file sits on disk and
+  how a loader would map it, the code a walk reaches from its entry point, its digests and strings. Readable text,
+  versioned JSON, or one self-contained HTML page.</p>
+  <p class="mu">Facts only. It never runs, loads or emulates its input, and every header it reads is bounds-checked.</p>
+  <p>
+    <a class="go main" href="demo.html">Open a live report</a>
+    <a class="go" href="https://github.com/0x1da5/prosector">Source and install</a>
+  </p>
+  <p class="mu">The live report is the page <code>prosector report</code> writes, for a small C program
+  (<a href="https://github.com/0x1da5/prosector/blob/main/site/demo.c">demo.c</a>) compiled when this site was built.
+  It runs only its own script and loads nothing.</p>
+  <figure><img src="anatomy.png" alt="The Anatomy tab: the file on disk beside its memory layout, the regions table, a region's fields and its hex">
+    <figcaption>Anatomy: the file on disk beside how a loader maps it; click a region for its fields and bytes.</figcaption></figure>
+  <figure><img src="body.png" alt="The Body tab: digests, facts, and the strings view with each string's offset and region">
+    <figcaption>Body: digests, facts, then Strings, Hex and Disassembly.</figcaption></figure>
+  <p class="mu">Apache-2.0 · <a href="https://github.com/0x1da5/prosector/blob/main/CHANGELOG.md">changelog</a></p>
+</main>
+</body>
+</html>

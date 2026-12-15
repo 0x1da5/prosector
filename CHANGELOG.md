@@ -3,9 +3,12 @@
 One version for the whole repository (the Python packages format-inspector, disassembler, content-reader and prosector,
 and the viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 
-## Unreleased
+## 0.3.0 (2026-12-15)
 
 ### Added
+- A project site on GitHub Pages: a short front page and a live report of a small C program (`site/demo.c`),
+  built by `scripts/site.sh` and published by the Pages job on each `v*` tag. The README shows two screenshots of
+  that report (`assets/`, made by `scripts/screenshots.mjs`).
 - report: the page also embeds `prosector-hashes-data` (hashes@1), `prosector-strings-data` (strings@1) and
   `prosector-bytes-data` (the file's first 4 MiB as base64; a cut is listed in the page's limits). `prosector inspect` prints
   `md5`, `sha1` and `sha256` after the size.
