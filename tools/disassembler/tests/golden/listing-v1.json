@@ -1,0 +1,408 @@
+{
+ "aarch64": {
+  "index": {
+   "bytes": 215,
+   "every": 1024,
+   "lines": 6,
+   "points": [
+    [
+     0,
+     256
+    ]
+   ],
+   "schema": "disassembler/listing-index@1"
+  },
+  "model": {
+   "arch": "aarch64",
+   "blocks": [
+    {
+     "count": 3,
+     "from": {
+      "kind": "entry"
+     },
+     "offset": 256,
+     "size": 12,
+     "vaddr": "0x400100"
+    },
+    {
+     "count": 1,
+     "from": {
+      "kind": "branch",
+      "offset": 260
+     },
+     "offset": 268,
+     "size": 4,
+     "vaddr": "0x40010c"
+    },
+    {
+     "count": 1,
+     "from": {
+      "kind": "call",
+      "offset": 256
+     },
+     "offset": 272,
+     "size": 4,
+     "vaddr": "0x400110"
+    },
+    {
+     "count": 1,
+     "from": {
+      "kind": "jump",
+      "offset": 268
+     },
+     "offset": 276,
+     "size": 4,
+     "vaddr": "0x400114"
+    }
+   ],
+   "capstone": "*",
+   "conflicts": [],
+   "errors": [],
+   "executable_bytes": 284,
+   "format": "elf",
+   "gaps": [
+    {
+     "offset": 0,
+     "size": 256
+    },
+    {
+     "offset": 280,
+     "size": 4
+    }
+   ],
+   "indirect": [
+    264
+   ],
+   "instructions": 6,
+   "limits": [],
+   "mode": "64 little",
+   "reason": null,
+   "roots": [
+    {
+     "kind": "entry",
+     "offset": 256,
+     "vaddr": "0x400100"
+    },
+    {
+     "kind": "section",
+     "name": ".text",
+     "offset": 256,
+     "vaddr": "0x400100"
+    }
+   ],
+   "schema": "disassembler/listing@1",
+   "tool": {
+    "name": "disassembler",
+    "version": "*"
+   },
+   "walked_bytes": 24
+  },
+  "tsv": "100\t400100\t4\t04000094\tbl\t#0x400110\t400110\n104\t400104\t4\t40000054\tb.eq\t#0x40010c\t40010c\n108\t400108\t4\t00001fd6\tbr\tx0\t-\n10c\t40010c\t4\t02000014\tb\t#0x400114\t400114\n110\t400110\t4\tc0035fd6\tret\t\t-\n114\t400114\t4\tc0035fd6\tret\t\t-\n"
+ },
+ "mz": {
+  "index": {
+   "bytes": 0,
+   "every": 1024,
+   "lines": 0,
+   "points": [],
+   "schema": "disassembler/listing-index@1"
+  },
+  "model": {
+   "arch": null,
+   "blocks": [],
+   "capstone": "*",
+   "conflicts": [],
+   "errors": [],
+   "executable_bytes": 0,
+   "format": null,
+   "gaps": [],
+   "indirect": [],
+   "instructions": 0,
+   "limits": [],
+   "mode": null,
+   "reason": "not an ELF file",
+   "roots": [],
+   "schema": "disassembler/listing@1",
+   "tool": {
+    "name": "disassembler",
+    "version": "*"
+   },
+   "walked_bytes": 0
+  },
+  "tsv": ""
+ },
+ "not_elf": {
+  "index": {
+   "bytes": 0,
+   "every": 1024,
+   "lines": 0,
+   "points": [],
+   "schema": "disassembler/listing-index@1"
+  },
+  "model": {
+   "arch": null,
+   "blocks": [],
+   "capstone": "*",
+   "conflicts": [],
+   "errors": [],
+   "executable_bytes": 0,
+   "format": null,
+   "gaps": [],
+   "indirect": [],
+   "instructions": 0,
+   "limits": [],
+   "mode": null,
+   "reason": "not an ELF file",
+   "roots": [],
+   "schema": "disassembler/listing@1",
+   "tool": {
+    "name": "disassembler",
+    "version": "*"
+   },
+   "walked_bytes": 0
+  },
+  "tsv": ""
+ },
+ "unknown_machine": {
+  "index": {
+   "bytes": 0,
+   "every": 1024,
+   "lines": 0,
+   "points": [],
+   "schema": "disassembler/listing-index@1"
+  },
+  "model": {
+   "arch": null,
+   "blocks": [],
+   "capstone": "*",
+   "conflicts": [],
+   "errors": [],
+   "executable_bytes": 0,
+   "format": "elf",
+   "gaps": [],
+   "indirect": [],
+   "instructions": 0,
+   "limits": [],
+   "mode": null,
+   "reason": "machine 0xf3 has no decoder",
+   "roots": [],
+   "schema": "disassembler/listing@1",
+   "tool": {
+    "name": "disassembler",
+    "version": "*"
+   },
+   "walked_bytes": 0
+  },
+  "tsv": ""
+ },
+ "x86": {
+  "index": {
+   "bytes": 386,
+   "every": 1024,
+   "lines": 12,
+   "points": [
+    [
+     0,
+     256
+    ]
+   ],
+   "schema": "disassembler/listing-index@1"
+  },
+  "model": {
+   "arch": "x86",
+   "blocks": [
+    {
+     "count": 4,
+     "from": {
+      "kind": "entry"
+     },
+     "offset": 256,
+     "size": 14,
+     "vaddr": "0x400100"
+    },
+    {
+     "count": 1,
+     "from": {
+      "kind": "branch",
+      "offset": 263
+     },
+     "offset": 270,
+     "size": 2,
+     "vaddr": "0x40010e"
+    },
+    {
+     "count": 2,
+     "from": {
+      "kind": "call",
+      "offset": 256
+     },
+     "offset": 288,
+     "size": 3,
+     "vaddr": "0x400120"
+    },
+    {
+     "count": 1,
+     "from": {
+      "kind": "jump",
+      "offset": 265
+     },
+     "offset": 304,
+     "size": 2,
+     "vaddr": "0x400130"
+    },
+    {
+     "count": 2,
+     "from": {
+      "kind": "symbol"
+     },
+     "offset": 308,
+     "size": 4,
+     "vaddr": "0x400134"
+    },
+    {
+     "count": 2,
+     "from": {
+      "kind": "init"
+     },
+     "offset": 312,
+     "size": 2,
+     "vaddr": "0x400138"
+    }
+   ],
+   "capstone": "*",
+   "conflicts": [
+    305
+   ],
+   "errors": [],
+   "executable_bytes": 314,
+   "format": "elf",
+   "gaps": [
+    {
+     "offset": 0,
+     "size": 256
+    },
+    {
+     "offset": 272,
+     "size": 16
+    },
+    {
+     "offset": 291,
+     "size": 13
+    },
+    {
+     "offset": 306,
+     "size": 2
+    }
+   ],
+   "indirect": [
+    270
+   ],
+   "instructions": 12,
+   "limits": [],
+   "mode": "64 little",
+   "reason": null,
+   "roots": [
+    {
+     "kind": "entry",
+     "offset": 256,
+     "vaddr": "0x400100"
+    },
+    {
+     "kind": "section",
+     "name": ".text",
+     "offset": 256,
+     "vaddr": "0x400100"
+    },
+    {
+     "kind": "symbol",
+     "name": "main",
+     "offset": 256,
+     "vaddr": "0x400100"
+    },
+    {
+     "kind": "symbol",
+     "name": "unused",
+     "offset": 308,
+     "vaddr": "0x400134"
+    },
+    {
+     "kind": "init",
+     "name": ".init_array[0]",
+     "offset": 312,
+     "vaddr": "0x400138"
+    }
+   ],
+   "schema": "disassembler/listing@1",
+   "tool": {
+    "name": "disassembler",
+    "version": "*"
+   },
+   "walked_bytes": 27
+  },
+  "tsv": "100\t400100\t5\te81b000000\tcall\t0x400120\t400120\n105\t400105\t2\t85c0\ttest\teax, eax\t-\n107\t400107\t2\t7405\tje\t0x40010e\t40010e\n109\t400109\t5\te922000000\tjmp\t0x400130\t400130\n10e\t40010e\t2\tffe0\tjmp\trax\t-\n120\t400120\t2\t31c0\txor\teax, eax\t-\n122\t400122\t1\tc3\tret\t\t-\n130\t400130\t2\tebff\tjmp\t0x400131\t400131\n134\t400134\t3\t4889c8\tmov\trax, rcx\t-\n137\t400137\t1\tc3\tret\t\t-\n138\t400138\t1\t90\tnop\t\t-\n139\t400139\t1\tc3\tret\t\t-\n"
+ },
+ "x86_short": {
+  "index": {
+   "bytes": 45,
+   "every": 1024,
+   "lines": 1,
+   "points": [
+    [
+     0,
+     256
+    ]
+   ],
+   "schema": "disassembler/listing-index@1"
+  },
+  "model": {
+   "arch": "x86",
+   "blocks": [
+    {
+     "count": 1,
+     "from": {
+      "kind": "entry"
+     },
+     "offset": 256,
+     "size": 5,
+     "vaddr": "0x400100"
+    }
+   ],
+   "capstone": "*",
+   "conflicts": [],
+   "errors": [],
+   "executable_bytes": 261,
+   "format": "elf",
+   "gaps": [
+    {
+     "offset": 0,
+     "size": 256
+    }
+   ],
+   "indirect": [],
+   "instructions": 1,
+   "limits": [],
+   "mode": "64 little",
+   "reason": null,
+   "roots": [
+    {
+     "kind": "entry",
+     "offset": 256,
+     "vaddr": "0x400100"
+    },
+    {
+     "kind": "section",
+     "name": ".text",
+     "offset": 256,
+     "vaddr": "0x400100"
+    }
+   ],
+   "schema": "disassembler/listing@1",
+   "tool": {
+    "name": "disassembler",
+    "version": "*"
+   },
+   "walked_bytes": 5
+  },
+  "tsv": "100\t400100\t5\te81b000000\tcall\t0x400120\t400120\n"
+ }
+}

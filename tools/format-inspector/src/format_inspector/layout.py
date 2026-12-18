@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ._meta import SCHEMA, __version__
+from ._meta import SCHEMA, SCHEMA_2, __version__
 from .elf import (
     ET_REL,
     PT_LOAD,
@@ -151,8 +151,36 @@ def _merge(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return out
 
 
-def layout(data: bytes) -> dict[str, Any]:
-    """The layout model for `data`. Never raises on hostile input; problems go to `errors` / `limits`."""
+def _is_pe(data: bytes) -> bool:
+    """Whether `data` is an MZ file whose `e_lfanew` (the 4 bytes at 0x3c) points at `PE\\0\\0` inside the file."""
+    # [PE §MS-DOS Stub (Image Only)]: at offset 0x3c the image holds the file offset of the PE signature
+    # [PE §Signature (Image Only)]: the signature is the four bytes `PE\0\0`
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        return False
+    off = int.from_bytes(data[0x3C:0x40], "little")
+    return data[off : off + 4] == b"PE\0\0"
+
+
+def layout(data: bytes, schema: int | None = None) -> dict[str, Any]:
+    """The layout model for `data`: `format-inspector/layout@1` for an ELF file (or what is not recognised) and
+    `@2` for a PE file. `schema=1` or `2` picks the schema (an ELF file's `@2` model is its `@1` model with the new id;
+    a PE file has no `@1` model and says so). Never raises on hostile input: problems go to `errors` / `limits`."""
+    if schema not in (None, 1, 2):
+        raise ValueError(f"schema must be 1 or 2, not {schema!r}")
+    if _is_pe(data):
+        if schema == 1:
+            return _base(len(data), ["a PE file needs format-inspector/layout@2 (--schema 2)"])
+        m = _base(len(data), ["PE layout is not read yet"])
+        m.update({"schema": SCHEMA_2, "format": "pe"})
+        return m
+    m = _elf_layout(data)
+    if schema == 2:
+        m["schema"] = SCHEMA_2
+    return m
+
+
+def _elf_layout(data: bytes) -> dict[str, Any]:
+    """The `@1` model of an ELF file; `@1`'s "not an ELF file" for anything else."""
     fsize = len(data)
     h = parse_header(data)
     if isinstance(h, str):

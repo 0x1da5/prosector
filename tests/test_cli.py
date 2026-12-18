@@ -251,3 +251,26 @@ def test_counts_and_limits_read_as_plain_words() -> None:
     assert notes({"limits": limits}) == [
         ("limits (2)", ["listing_bytes: 48 shown, total not counted", "symbols: 2 of 9 shown"])
     ]
+
+
+def test_schema_switch_reaches_both_tools_and_both_forms(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    p = str(elf(tmp_path))
+    for cmd, tool, one, two in (
+        ("inspect", ["layout"], "format-inspector/layout@1", "format-inspector/layout@2"),
+        ("disasm", ["listing"], "disassembler/listing@1", "disassembler/listing@2"),
+    ):
+        fn = format_inspector_cli.main if cmd == "inspect" else disassembler_cli.main
+        assert one in run(capsys, main, [cmd, "--json", p])[1]  # the default is @1
+        rc, out = run(capsys, main, [cmd, "--json", "--schema", "2", p])
+        assert rc == 0 and two in out
+        assert out == run(capsys, fn, [*tool, "--schema", "2", p])[1]  # still the tool's own bytes
+        assert one in run(capsys, main, [cmd, "--schema", "1", p])[1]
+        assert two in run(capsys, main, [cmd, "--schema", "2", p])[1]
+        with pytest.raises(SystemExit) as e:
+            main([cmd, "--schema", "3", p])
+        assert e.value.code == 2
+    capsys.readouterr()
+    pe = tmp_path / "a.exe"
+    pe.write_bytes(b"MZ" + bytes(0x3A) + (0x40).to_bytes(4, "little") + b"PE\0\0" + bytes(20))
+    rc, out = run(capsys, main, ["inspect", "--json", "--schema", "1", str(pe)])
+    assert rc == 0 and "a PE file needs format-inspector/layout@2 (--schema 2)" in out

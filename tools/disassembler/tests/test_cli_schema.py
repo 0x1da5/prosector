@@ -118,3 +118,101 @@ def test_models_match_the_schema() -> None:
     defs = schema.get("$defs", {})
     for data in (build(x86_spec()), b"not an elf", build(x86_spec(machine=0xF3)), build(Spec(code=X86[:5]))):
         _check(schema, disassemble(data).model, defs, "")
+
+
+# -- listing@2 -------------------------------------------------------------------------------------------------------
+
+GOLDEN = Path(__file__).parent / "golden" / "listing-v1.json"
+SCHEMA_FILE_2 = Path(__file__).parent.parent / "schema" / "listing-2.schema.json"
+
+
+def _masked(m: dict[str, Any]) -> dict[str, Any]:
+    m["tool"]["version"] = "*"
+    m["capstone"] = "*"
+    return m
+
+
+def test_elf_listing_v1_unchanged() -> None:
+    from listing_cases import cases
+
+    from disassembler import disassemble
+
+    golden = json.loads(GOLDEN.read_text())
+    got = cases()
+    assert set(got) == set(golden)
+    for name, data in got.items():
+        for r in (disassemble(data), disassemble(data, schema=1)):
+            assert _masked(dict(r.model, tool=dict(r.model["tool"]))) == golden[name]["model"], name
+            assert r.tsv.decode() == golden[name]["tsv"], name
+            assert r.index == golden[name]["index"], name
+
+
+def test_listing2_is_listing1_with_new_id_for_an_elf() -> None:
+    from listing_cases import cases
+
+    from disassembler import disassemble
+
+    for name, data in cases().items():
+        r1, r2 = disassemble(data), disassemble(data, schema=2)
+        assert r2.model["schema"] == "disassembler/listing@2", name
+        assert {**r2.model, "schema": "disassembler/listing@1"} == r1.model, name
+        assert (r2.tsv, r2.index) == (r1.tsv, r1.index), name
+
+
+def test_listing_schema_follows_the_given_model() -> None:
+    from listing_cases import cases
+
+    from disassembler import disassemble
+    from format_inspector import layout
+
+    data = cases()["x86"]
+    assert disassemble(data, model=layout(data, schema=2)).model["schema"] == "disassembler/listing@2"
+    assert disassemble(data, model=layout(data, schema=1)).model["schema"] == "disassembler/listing@1"
+
+
+def test_a_pe_file_is_not_walked_yet_and_says_why() -> None:
+    from disassembler import disassemble
+
+    pe = b"MZ" + bytes(0x3A) + (0x40).to_bytes(4, "little") + b"PE\0\0" + bytes(20)
+    r2 = disassemble(pe)  # a PE is layout@2, so listing@2
+    assert r2.model["schema"] == "disassembler/listing@2" and r2.model["reason"] == "PE layout is not read yet"
+    r1 = disassemble(pe, schema=1)
+    assert r1.model["schema"] == "disassembler/listing@1"
+    assert r1.model["reason"] == "a PE file needs format-inspector/layout@2 (--schema 2)"
+
+
+def test_listing2_schema_file_extends_listing1() -> None:
+    s1 = json.loads(SCHEMA_FILE.read_text())
+    s2 = json.loads(SCHEMA_FILE_2.read_text())
+    assert s2["$id"] == s2["properties"]["schema"]["const"] == "disassembler/listing@2"
+    assert set(s2["properties"]) == set(s1["properties"]) and s2["required"] == s1["required"]
+    assert set(s2["properties"]["format"]["enum"]) == {"elf", "pe", None}
+    new = {"export", "tls", "exception"}
+    r1, r2 = s1["$defs"]["root"]["properties"]["kind"]["enum"], s2["$defs"]["root"]["properties"]["kind"]["enum"]
+    assert set(r2) == set(r1) | new
+    f1 = s1["$defs"]["block"]["properties"]["from"]["properties"]["kind"]["enum"]
+    f2 = s2["$defs"]["block"]["properties"]["from"]["properties"]["kind"]["enum"]
+    assert set(f2) == set(f1) | new
+    for k in set(s1["$defs"]) - {"root", "block"}:
+        assert s1["$defs"][k] == s2["$defs"][k]
+
+
+def test_models_match_the_schema_2() -> None:
+    from listing_cases import cases
+
+    from disassembler import disassemble
+
+    schema = json.loads(SCHEMA_FILE_2.read_text())
+    for data in cases().values():
+        _check(schema, disassemble(data, schema=2).model, schema.get("$defs", {}), "")
+        assert disassemble(data, schema=2).model["schema"] == schema["properties"]["schema"]["const"]
+
+
+def test_cli_schema_switch(tmp_path: Path) -> None:
+    p = tmp_path / "x.elf"
+    p.write_bytes(build(Spec(code=b"\x90\xc3")))
+    assert json.loads(_cli(str(p)).stdout)["schema"] == "disassembler/listing@1"
+    assert json.loads(_cli("--schema", "1", str(p)).stdout)["schema"] == "disassembler/listing@1"
+    assert json.loads(_cli("--schema", "2", str(p)).stdout)["schema"] == "disassembler/listing@2"
+    r = _cli("--schema", "3", str(p))
+    assert r.returncode == 2 and r.stdout == ""

@@ -7,12 +7,19 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
 | Id | Schema file | Emitted by |
 |---|---|---|
 | `format-inspector/layout@1` | `tools/format-inspector/schema/layout-1.schema.json` | `prosector inspect --json`, `python -m format_inspector layout`, `format_inspector.layout()` |
+| `format-inspector/layout@2` | `tools/format-inspector/schema/layout-2.schema.json` | the same, with `--schema 2` (always for a PE file) |
 | `content-reader/hashes@1` | `tools/content-reader/schema/hashes-1.schema.json` | `python -m content_reader hashes`, `content_reader.hashes()` |
 | `content-reader/strings@1` | `tools/content-reader/schema/strings-1.schema.json` | `python -m content_reader strings`, `content_reader.strings()` |
 | `disassembler/listing@1` | `tools/disassembler/schema/listing-1.schema.json` | `prosector disasm --json`, `python -m disassembler listing`, `disassembler.disassemble().model` |
+| `disassembler/listing@2` | `tools/disassembler/schema/listing-2.schema.json` | the same, with `--schema 2` (always for a PE file) |
 | `disassembler/listing-index@1` | described in `tools/disassembler/README.md` (The listing) | `--idx`, `disassemble().index` |
 
 - Every model names itself in its `schema` field. A reader names the one `@n` it understands and refuses any other.
+- **Which version is emitted.** An ELF file (or a file nothing recognises) gets `@1` unless `--schema 2` (`schema=2`) is
+  asked for; its `@2` model is its `@1` model with the new id. A PE file has no `@1` model (its region kinds, `format`
+  and `class` are `@2` values): it gets `@2` by default, and `--schema 1` on it gives an empty `@1`-shaped model whose
+  `errors` says a PE file needs `@2`. `listing@n` follows the `layout@n` it was walked from. The release that makes
+  `@2` the default for every file is a later one (see "How a new version arrives").
 - The instruction listing (`--tsv`, `disassemble().tsv`: one tab-separated line per instruction, its columns in the
   disassembler README) belongs to `disassembler/listing@1`.
 - The JSON is the tool's own: `prosector … --json` hands over to the tool's CLI, so both print the same bytes.

@@ -82,10 +82,24 @@ def _parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="{inspect,disasm,report,app,desktop-install}")
     ip = sub.add_parser("inspect", help="how the file sits on disk and how a loader would map it")
     ip.add_argument("path")
-    ip.add_argument("--json", action="store_true", help="print the format-inspector/layout@1 model instead")
+    ip.add_argument("--json", action="store_true", help="print the format-inspector/layout model instead")
+    ip.add_argument(
+        "--schema",
+        type=int,
+        choices=(1, 2),
+        default=None,
+        help="layout schema version (default: 1 for an ELF file, 2 for a PE file)",
+    )
     dp = sub.add_parser("disasm", help="the instructions a deterministic walk reaches from the file's walk roots")
     dp.add_argument("path")
-    dp.add_argument("--json", action="store_true", help="print the disassembler/listing@1 model instead")
+    dp.add_argument("--json", action="store_true", help="print the disassembler/listing model instead")
+    dp.add_argument(
+        "--schema",
+        type=int,
+        choices=(1, 2),
+        default=None,
+        help="listing schema version (default: 1 for an ELF file, 2 for a PE file)",
+    )
     dp.add_argument("--tsv", help="with --json: write the instruction listing here")
     dp.add_argument("--idx", help="with --json: write the listing index (JSON) here")
     dp.add_argument(
@@ -218,15 +232,16 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.cmd == "inspect":
         if args.json:
-            return format_inspector_cli.main(["layout", "--", args.path])
+            pick = [] if args.schema is None else [f"--schema={args.schema}"]
+            return format_inspector_cli.main(["layout", *pick, "--", args.path])
         data = _read(args.path)
         if data is None:
             return 2
-        _write(layout_text(layout(data), args.path, hashes(data)))
+        _write(layout_text(layout(data, args.schema), args.path, hashes(data)))
         return 0
     if args.cmd == "disasm":
         if args.json:
-            extra = [f"--{k}={v}" for k, v in (("tsv", args.tsv), ("idx", args.idx)) if v]
+            extra = [f"--{k}={v}" for k, v in (("tsv", args.tsv), ("idx", args.idx), ("schema", args.schema)) if v]
             if args.time_budget is not None:
                 extra.append(f"--time-budget={args.time_budget}")
             return disassembler_cli.main(["listing", *extra, "--", args.path])
@@ -236,7 +251,7 @@ def main(argv: list[str] | None = None) -> int:
         data = _read(args.path)
         if data is None:
             return 2
-        r = disassemble(data, caps=Caps(time_s=args.time_budget))
+        r = disassemble(data, caps=Caps(time_s=args.time_budget), schema=args.schema)
         _write(disasm_text(r.model, r.tsv, args.path))
         return 0
     if args.cmd == "app":

@@ -5,11 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, cast
 
+from format_inspector import SCHEMA_2 as LAYOUT_2
 from format_inspector import layout
 
 from . import _cs, roots, walk
 from ._model import hexint
-from ._meta import INDEX_SCHEMA, SCHEMA, __version__
+from ._meta import INDEX_SCHEMA, SCHEMA, SCHEMA_2, __version__
 from .arch import select
 from .space import Space
 
@@ -43,9 +44,9 @@ def _empty_index() -> dict[str, Any]:
     return {"schema": INDEX_SCHEMA, "every": INDEX_EVERY, "lines": 0, "bytes": 0, "points": []}
 
 
-def _base(fmt: str | None) -> dict[str, Any]:
+def _base(fmt: str | None, schema: str = SCHEMA) -> dict[str, Any]:
     return {
-        "schema": SCHEMA,
+        "schema": schema,
         "tool": {"name": "disassembler", "version": __version__},
         "capstone": _cs.version(),
         "format": fmt,
@@ -65,18 +66,25 @@ def _base(fmt: str | None) -> dict[str, Any]:
     }
 
 
-def disassemble(data: bytes, model: dict[str, Any] | None = None, caps: walk.Caps | None = None) -> Listing:
-    """The listing of `data`. `model` is its format-inspector layout model (computed when not given). Never
+def disassemble(
+    data: bytes,
+    model: dict[str, Any] | None = None,
+    caps: walk.Caps | None = None,
+    schema: int | None = None,
+) -> Listing:
+    """The listing of `data`. `model` is its format-inspector layout model (computed with `schema` when not given).
+    The listing's schema follows the model's: a layout@2 model gives listing@2, any other listing@1. Never
     raises on hostile input: problems go to `errors` / `limits`, and a file it cannot walk says why in `reason`."""
     caps = caps or walk.Caps()
-    lm = layout(data) if model is None else model
+    lm = layout(data, schema) if model is None else model
+    sid = SCHEMA_2 if lm.get("schema") == LAYOUT_2 else SCHEMA
     if lm.get("format") != "elf":
-        out = _base(None)
+        out = _base(None, sid)
         errs = lm.get("errors")
         first = cast("list[Any]", errs)[0] if isinstance(errs, list) and errs else None
         out["reason"] = first if isinstance(first, str) else "not an ELF file"  # e.g. "unsupported ELF class"
         return Listing(out, b"", _empty_index())
-    out = _base("elf")
+    out = _base("elf", sid)
     arch = select(hexint(lm.get("machine")) or 0, 64 if lm.get("class") == "ELF64" else 32, lm.get("endian") == "little",
                   _flags(lm))  # fmt: skip
     if isinstance(arch, str):
