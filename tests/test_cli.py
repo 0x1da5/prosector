@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 import pytest
+import pegen
 from elfbuild import BASE, CODE_OFF, Spec, Sym, build
 
 import disassembler.__main__ as disassembler_cli
@@ -110,7 +111,7 @@ def test_not_an_elf_file_is_said_and_exits_0(tmp_path: Path, capsys: pytest.Capt
     p.write_bytes(b"hello\n")
     rc, out = run(capsys, main, ["inspect", str(p)])
     assert rc == 0 and words(out)[5:] == [
-        "format not recognised (format-inspector reads ELF)",
+        "format not recognised (format-inspector reads ELF and PE)",
         "schema format-inspector/layout@1",
         "",
         "notes from the headers (1)",
@@ -251,3 +252,105 @@ def test_counts_and_limits_read_as_plain_words() -> None:
     assert notes({"limits": limits}) == [
         ("limits (2)", ["listing_bytes: 48 shown, total not counted", "symbols: 2 of 9 shown"])
     ]
+
+
+def test_schema_switch_reaches_both_tools_and_both_forms(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    p = str(elf(tmp_path))
+    for cmd, tool, one, two in (
+        ("inspect", ["layout"], "format-inspector/layout@1", "format-inspector/layout@2"),
+        ("disasm", ["listing"], "disassembler/listing@1", "disassembler/listing@2"),
+    ):
+        fn = format_inspector_cli.main if cmd == "inspect" else disassembler_cli.main
+        assert one in run(capsys, main, [cmd, "--json", p])[1]  # the default is @1
+        rc, out = run(capsys, main, [cmd, "--json", "--schema", "2", p])
+        assert rc == 0 and two in out
+        assert out == run(capsys, fn, [*tool, "--schema", "2", p])[1]  # still the tool's own bytes
+        assert one in run(capsys, main, [cmd, "--schema", "1", p])[1]
+        assert two in run(capsys, main, [cmd, "--schema", "2", p])[1]
+        with pytest.raises(SystemExit) as e:
+            main([cmd, "--schema", "3", p])
+        assert e.value.code == 2
+    capsys.readouterr()
+    pe = tmp_path / "a.exe"
+    pe.write_bytes(b"MZ" + bytes(0x3A) + (0x40).to_bytes(4, "little") + b"PE\0\0" + bytes(20))
+    rc, out = run(capsys, main, ["inspect", "--json", "--schema", "1", str(pe)])
+    assert rc == 0 and "a PE file needs format-inspector/layout@2 (--schema 2)" in out
+
+
+# --- PE ([PE §The .idata Section], [PE §The .edata Section (Image Only)]) --------------------------------------------
+
+
+def pe(tmp_path: Path, name: str = "a.dll", dll_name: bytes = b"KERNEL32.dll", n: int = 2, **kw: object) -> Path:
+    imp = pegen.import_blob(0x1000, [(dll_name, [b"Func%d" % i for i in range(n)] + [7])])
+    exp = pegen.export_blob(0x2000, 1, [0x1000, b"OTHER.f\0"], [(b"fn\x1b", 0)])
+    secs = [
+        {"name": b".idata", "data": imp, "chars": pegen.DATA},
+        {"name": b".edata", "data": exp, "chars": pegen.RDATA},
+    ]
+    dirs = {0: (0x2000, len(exp)), 1: (0x1000, 40)}
+    p = tmp_path / name
+    p.write_bytes(pegen.build(sections=secs, dirs=dirs, characteristics=0x2022, subsystem=2, **kw))  # type: ignore[arg-type]
+    return p
+
+
+def test_inspect_a_pe_says_class_kind_machine_subsystem_and_the_tables(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """[PE §Optional Header (Image Only)] (subsystem), [PE §Machine Types] (names), [PE §COFF File Header]."""
+    rc, out = run(capsys, main, ["inspect", str(pe(tmp_path))])
+    w = words(out)
+    assert rc == 0
+    assert "format PE32+ little endian, DLL, AMD64 (0x8664), subsystem WINDOWS_GUI" in w
+    assert "schema format-inspector/layout@2 (format-inspector 0.3.0)" in w
+    assert "imports 1 DLL, 3 entries" in w and "exports 2 entries" in w
+    assert "imports (3)" in w and "KERNEL32.dll Func0" in w and "KERNEL32.dll #7" in w
+    assert "exports (2)" in w and "1 fn\\x1b 0x1000 -" in w and "2 - 0x203a forwarded to OTHER.f" in w
+
+
+def test_inspect_a_pe_lists_the_first_twenty_of_each_and_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rc, out = run(capsys, main, ["inspect", str(pe(tmp_path, n=40))])
+    w = words(out)
+    assert rc == 0 and "imports 1 DLL, 41 entries" in w
+    assert "imports (first 20 of 41)" in w and "KERNEL32.dll Func19" in w and "KERNEL32.dll Func20" not in w
+
+
+def test_a_hostile_pe_names_are_shown_escaped(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    p = pe(tmp_path, dll_name=b"\x1b[31mred\x7fevil\n")
+    rc, out = run(capsys, main, ["inspect", str(p)])
+    assert rc == 0 and "\x1b" not in out and "\x7f" not in out
+    assert shown("\x1b[31mred\x7fevil\n") in out
+
+
+def test_a_pe_with_a_broken_header_is_text_not_an_exception(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    p = tmp_path / "t.exe"
+    p.write_bytes(pegen.build(number_of_sections=60000, size_of_optional_header=7000))
+    for cmd in ("inspect", "disasm"):
+        rc, out = run(capsys, main, [cmd, str(p)])
+        assert rc == 0 and out
+
+
+def test_a_pe_asked_for_the_first_schema_says_it_needs_the_second(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rc, out = run(capsys, main, ["inspect", "--schema", "1", str(pe(tmp_path))])
+    assert rc == 0 and "a PE file needs format-inspector/layout@2 (--schema 2)" in out
+
+
+def test_table_text_shows_an_unnamed_import_and_an_empty_forwarder() -> None:
+    """[PE §Import Lookup Table]: an entry that is by ordinal has its ordinal; a model that has neither name nor
+    ordinal prints `-`, not `#None`. [PE §Export Address Table]: a forwarder that is the empty string is a forwarder."""
+    from prosector.text import _tables_text
+
+    model = {
+        "imports": [{"dll": "a.dll", "kind": "import", "entries": [{"name": None, "ordinal": None, "hint": None}]}],
+        "exports": [
+            {"ordinal": 1, "name": "f", "rva": "0x1", "forwarder": ""},
+            {"ordinal": 2, "name": None, "rva": "0x2", "forwarder": None},
+        ],
+    }
+    out = "\n".join(_tables_text(model))  # type: ignore[arg-type]
+    assert "#None" not in out and "a.dll -" in " ".join(out.split())
+    w = " ".join(out.split())
+    assert '1 f 0x1 forwarded to ""' in w and "2 - 0x2 -" in w

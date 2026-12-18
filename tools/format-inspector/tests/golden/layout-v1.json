@@ -1,0 +1,1868 @@
+{
+ "bad_class": {
+  "errors": [
+   "unsupported ELF class"
+  ],
+  "file_size": 66,
+  "format": null,
+  "mappings": [],
+  "regions": [],
+  "schema": "format-inspector/layout@1"
+ },
+ "elf32_big_endian": {
+  "class": "ELF32",
+  "endian": "big",
+  "entry": "0x0",
+  "entry_region": null,
+  "errors": [],
+  "file_size": 183,
+  "format": "elf",
+  "limits": [],
+  "machine": "0x8",
+  "machine_name": "MIPS",
+  "mappings": [
+   {
+    "file": {
+     "offset": 0,
+     "size": 92
+    },
+    "mem": {
+     "addr": "0x8048000",
+     "size": "0x5c"
+    },
+    "segment": "phdr:0",
+    "zero_fill": "0x0"
+   }
+  ],
+  "page_size": 4096,
+  "parser": {
+   "name": "format-inspector",
+   "version": "*"
+  },
+  "regions": [
+   {
+    "attrs": {
+     "ehsize": "0x34",
+     "flags": "0x0",
+     "mem_via": "phdr:0"
+    },
+    "file": {
+     "offset": 0,
+     "size": 52
+    },
+    "id": "hdr",
+    "kind": "ehdr",
+    "mem": {
+     "addr": "0x8048000",
+     "size": "0x34"
+    },
+    "name": "ELF header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "align": "0x1000",
+     "filesz": "0x5c",
+     "flags": "0x5",
+     "index": 0,
+     "offset": "0x0",
+     "paddr": "0x0",
+     "type": "LOAD"
+    },
+    "file": {
+     "offset": 0,
+     "size": 92
+    },
+    "id": "phdr:0",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x8048000",
+     "size": "0x5c"
+    },
+    "name": "LOAD",
+    "perms": "R-X"
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "phentsize": "0x20",
+     "phnum": "0x1",
+     "phoff": "0x34"
+    },
+    "file": {
+     "offset": 52,
+     "size": 32
+    },
+    "id": "phdr_table",
+    "kind": "phdr_table",
+    "mem": {
+     "addr": "0x8048034",
+     "size": "0x20"
+    },
+    "name": "Program header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 1,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x5c",
+     "size": "0xb",
+     "type": "STRTAB"
+    },
+    "file": {
+     "offset": 92,
+     "size": 11
+    },
+    "id": "shdr:1",
+    "kind": "section",
+    "mem": null,
+    "name": ".shstrtab",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "segment": "phdr:0"
+    },
+    "file": {
+     "offset": 92,
+     "size": 91
+    },
+    "id": "slack:0:tail",
+    "kind": "page_slack",
+    "mem": {
+     "addr": "0x804805c",
+     "size": "0x5b"
+    },
+    "name": "page slack (tail)",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "shentsize": "0x28",
+     "shnum": "0x2",
+     "shoff": "0x67"
+    },
+    "file": {
+     "offset": 103,
+     "size": 80
+    },
+    "id": "shdr_table",
+    "kind": "shdr_table",
+    "mem": null,
+    "name": "Section header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 0,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x0",
+     "size": "0x0",
+     "type": "NULL"
+    },
+    "file": null,
+    "id": "shdr:0",
+    "kind": "section",
+    "mem": null,
+    "name": "",
+    "perms": null
+   }
+  ],
+  "schema": "format-inspector/layout@1",
+  "type": "EXEC"
+ },
+ "empty": {
+  "errors": [
+   "not an ELF file"
+  ],
+  "file_size": 0,
+  "format": null,
+  "mappings": [],
+  "regions": [],
+  "schema": "format-inspector/layout@1"
+ },
+ "hostile_0": {
+  "class": "ELF64",
+  "endian": "little",
+  "entry": "0x0",
+  "entry_region": null,
+  "errors": [
+   "section header table extends past end of file",
+   "e_shoff points outside the file"
+  ],
+  "file_size": 145,
+  "format": "elf",
+  "limits": [
+   {
+    "shown": 0,
+    "total": 3,
+    "what": "sections"
+   }
+  ],
+  "machine": "0x3e",
+  "machine_name": "x86-64",
+  "mappings": [
+   {
+    "file": {
+     "offset": 0,
+     "size": 128
+    },
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x80"
+    },
+    "segment": "phdr:0",
+    "zero_fill": "0x0"
+   }
+  ],
+  "page_size": 4096,
+  "parser": {
+   "name": "format-inspector",
+   "version": "*"
+  },
+  "regions": [
+   {
+    "attrs": {
+     "ehsize": "0x40",
+     "flags": "0x0",
+     "mem_via": "phdr:0"
+    },
+    "file": {
+     "offset": 0,
+     "size": 64
+    },
+    "id": "hdr",
+    "kind": "ehdr",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x40"
+    },
+    "name": "ELF header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "align": "0x1000",
+     "filesz": "0x80",
+     "flags": "0x5",
+     "index": 0,
+     "offset": "0x0",
+     "paddr": "0x0",
+     "type": "LOAD"
+    },
+    "file": {
+     "offset": 0,
+     "size": 128
+    },
+    "id": "phdr:0",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x80"
+    },
+    "name": "LOAD",
+    "perms": "R-X"
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "phentsize": "0x38",
+     "phnum": "0x1",
+     "phoff": "0x40"
+    },
+    "file": {
+     "offset": 64,
+     "size": 56
+    },
+    "id": "phdr_table",
+    "kind": "phdr_table",
+    "mem": {
+     "addr": "0x1040",
+     "size": "0x38"
+    },
+    "name": "Program header table",
+    "perms": null
+   },
+   {
+    "attrs": {},
+    "file": {
+     "offset": 128,
+     "size": 17
+    },
+    "id": "range:overlay",
+    "kind": "overlay",
+    "mem": null,
+    "name": "overlay",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "segment": "phdr:0"
+    },
+    "file": {
+     "offset": 128,
+     "size": 17
+    },
+    "id": "slack:0:tail",
+    "kind": "page_slack",
+    "mem": {
+     "addr": "0x1080",
+     "size": "0x11"
+    },
+    "name": "page slack (tail)",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "shentsize": "0x40",
+     "shnum": "0x3",
+     "shoff": "0x7fff0000"
+    },
+    "file": null,
+    "id": "shdr_table",
+    "kind": "shdr_table",
+    "mem": null,
+    "name": "Section header table",
+    "perms": null
+   }
+  ],
+  "schema": "format-inspector/layout@1",
+  "type": "EXEC"
+ },
+ "hostile_1": {
+  "class": "ELF64",
+  "endian": "little",
+  "entry": "0x0",
+  "entry_region": null,
+  "errors": [
+   "program header table extends past end of file (entry 1 of 1000)",
+   "program header table is cut off by the end of the file"
+  ],
+  "file_size": 383,
+  "format": "elf",
+  "limits": [
+   {
+    "shown": 1,
+    "total": 1000,
+    "what": "segments"
+   }
+  ],
+  "machine": "0x3e",
+  "machine_name": "x86-64",
+  "mappings": [
+   {
+    "file": {
+     "offset": 0,
+     "size": 128
+    },
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x80"
+    },
+    "segment": "phdr:0",
+    "zero_fill": "0x0"
+   }
+  ],
+  "page_size": 4096,
+  "parser": {
+   "name": "format-inspector",
+   "version": "*"
+  },
+  "regions": [
+   {
+    "attrs": {
+     "ehsize": "0x40",
+     "flags": "0x0",
+     "mem_via": "phdr:0"
+    },
+    "file": {
+     "offset": 0,
+     "size": 64
+    },
+    "id": "hdr",
+    "kind": "ehdr",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x40"
+    },
+    "name": "ELF header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "align": "0x1000",
+     "filesz": "0x80",
+     "flags": "0x5",
+     "index": 0,
+     "offset": "0x0",
+     "paddr": "0x0",
+     "type": "LOAD"
+    },
+    "file": {
+     "offset": 0,
+     "size": 128
+    },
+    "id": "phdr:0",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x80"
+    },
+    "name": "LOAD",
+    "perms": "R-X"
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x2",
+     "index": 1,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x78",
+     "size": "0x8",
+     "type": "PROGBITS"
+    },
+    "file": {
+     "offset": 120,
+     "size": 8
+    },
+    "id": "shdr:1",
+    "kind": "section",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x8"
+    },
+    "name": ".text",
+    "perms": "R--"
+   },
+   {
+    "attrs": {
+     "addralign": "0x1000000000001",
+     "entsize": "0x50000",
+     "flags": "0x0",
+     "index": 2,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x80",
+     "size": "0x11",
+     "type": "STRTAB"
+    },
+    "file": {
+     "offset": 128,
+     "size": 17
+    },
+    "id": "shdr:2",
+    "kind": "section",
+    "mem": null,
+    "name": ".shstrtab",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "segment": "phdr:0"
+    },
+    "file": {
+     "offset": 128,
+     "size": 255
+    },
+    "id": "slack:0:tail",
+    "kind": "page_slack",
+    "mem": {
+     "addr": "0x1080",
+     "size": "0xff"
+    },
+    "name": "page slack (tail)",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "shentsize": "0x40",
+     "shnum": "0x3",
+     "shoff": "0x91"
+    },
+    "file": {
+     "offset": 145,
+     "size": 192
+    },
+    "id": "shdr_table",
+    "kind": "shdr_table",
+    "mem": null,
+    "name": "Section header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "phentsize": "0x38",
+     "phnum": "0x3e8",
+     "phoff": "0x147"
+    },
+    "file": {
+     "offset": 327,
+     "size": 56
+    },
+    "id": "phdr_table",
+    "kind": "phdr_table",
+    "mem": null,
+    "name": "Program header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 0,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x0",
+     "size": "0x0",
+     "type": "NULL"
+    },
+    "file": null,
+    "id": "shdr:0",
+    "kind": "section",
+    "mem": null,
+    "name": "",
+    "perms": null
+   }
+  ],
+  "schema": "format-inspector/layout@1",
+  "type": "EXEC"
+ },
+ "hostile_2": {
+  "class": "ELF64",
+  "endian": "little",
+  "entry": "0x0",
+  "entry_region": null,
+  "errors": [
+   "shdr:1: file range extends past end of file"
+  ],
+  "file_size": 337,
+  "format": "elf",
+  "limits": [],
+  "machine": "0x3e",
+  "machine_name": "x86-64",
+  "mappings": [
+   {
+    "file": {
+     "offset": 0,
+     "size": 128
+    },
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x80"
+    },
+    "segment": "phdr:0",
+    "zero_fill": "0x0"
+   }
+  ],
+  "page_size": 4096,
+  "parser": {
+   "name": "format-inspector",
+   "version": "*"
+  },
+  "regions": [
+   {
+    "attrs": {
+     "ehsize": "0x40",
+     "flags": "0x0",
+     "mem_via": "phdr:0"
+    },
+    "file": {
+     "offset": 0,
+     "size": 64
+    },
+    "id": "hdr",
+    "kind": "ehdr",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x40"
+    },
+    "name": "ELF header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "align": "0x1000",
+     "filesz": "0x80",
+     "flags": "0x5",
+     "index": 0,
+     "offset": "0x0",
+     "paddr": "0x0",
+     "type": "LOAD"
+    },
+    "file": {
+     "offset": 0,
+     "size": 128
+    },
+    "id": "phdr:0",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x80"
+    },
+    "name": "LOAD",
+    "perms": "R-X"
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "phentsize": "0x38",
+     "phnum": "0x1",
+     "phoff": "0x40"
+    },
+    "file": {
+     "offset": 64,
+     "size": 56
+    },
+    "id": "phdr_table",
+    "kind": "phdr_table",
+    "mem": {
+     "addr": "0x1040",
+     "size": "0x38"
+    },
+    "name": "Program header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x2",
+     "index": 1,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x78",
+     "size": "0x10000",
+     "type": "PROGBITS"
+    },
+    "file": {
+     "offset": 120,
+     "size": 217
+    },
+    "id": "shdr:1",
+    "kind": "section",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x10000"
+    },
+    "name": ".text",
+    "perms": "R--"
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 2,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x80",
+     "size": "0x11",
+     "type": "STRTAB"
+    },
+    "file": {
+     "offset": 128,
+     "size": 17
+    },
+    "id": "shdr:2",
+    "kind": "section",
+    "mem": null,
+    "name": ".shstrtab",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "segment": "phdr:0"
+    },
+    "file": {
+     "offset": 128,
+     "size": 209
+    },
+    "id": "slack:0:tail",
+    "kind": "page_slack",
+    "mem": {
+     "addr": "0x1080",
+     "size": "0xd1"
+    },
+    "name": "page slack (tail)",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "shentsize": "0x40",
+     "shnum": "0x3",
+     "shoff": "0x91"
+    },
+    "file": {
+     "offset": 145,
+     "size": 192
+    },
+    "id": "shdr_table",
+    "kind": "shdr_table",
+    "mem": null,
+    "name": "Section header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 0,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x0",
+     "size": "0x0",
+     "type": "NULL"
+    },
+    "file": null,
+    "id": "shdr:0",
+    "kind": "section",
+    "mem": null,
+    "name": "",
+    "perms": null
+   }
+  ],
+  "schema": "format-inspector/layout@1",
+  "type": "EXEC"
+ },
+ "hostile_3": {
+  "class": "ELF64",
+  "endian": "little",
+  "entry": "0x0",
+  "entry_region": null,
+  "errors": [
+   "shdr:1: sh_name points outside the section name table"
+  ],
+  "file_size": 331,
+  "format": "elf",
+  "limits": [],
+  "machine": "0x3e",
+  "machine_name": "x86-64",
+  "mappings": [
+   {
+    "file": {
+     "offset": 0,
+     "size": 128
+    },
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x80"
+    },
+    "segment": "phdr:0",
+    "zero_fill": "0x0"
+   }
+  ],
+  "page_size": 4096,
+  "parser": {
+   "name": "format-inspector",
+   "version": "*"
+  },
+  "regions": [
+   {
+    "attrs": {
+     "ehsize": "0x40",
+     "flags": "0x0",
+     "mem_via": "phdr:0"
+    },
+    "file": {
+     "offset": 0,
+     "size": 64
+    },
+    "id": "hdr",
+    "kind": "ehdr",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x40"
+    },
+    "name": "ELF header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "align": "0x1000",
+     "filesz": "0x80",
+     "flags": "0x5",
+     "index": 0,
+     "offset": "0x0",
+     "paddr": "0x0",
+     "type": "LOAD"
+    },
+    "file": {
+     "offset": 0,
+     "size": 128
+    },
+    "id": "phdr:0",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x80"
+    },
+    "name": "LOAD",
+    "perms": "R-X"
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "phentsize": "0x38",
+     "phnum": "0x1",
+     "phoff": "0x40"
+    },
+    "file": {
+     "offset": 64,
+     "size": 56
+    },
+    "id": "phdr_table",
+    "kind": "phdr_table",
+    "mem": {
+     "addr": "0x1040",
+     "size": "0x38"
+    },
+    "name": "Program header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x2",
+     "index": 1,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x78",
+     "size": "0x8",
+     "type": "PROGBITS"
+    },
+    "file": {
+     "offset": 120,
+     "size": 8
+    },
+    "id": "shdr:1",
+    "kind": "section",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x8"
+    },
+    "name": "",
+    "perms": "R--"
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 2,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x80",
+     "size": "0xb",
+     "type": "STRTAB"
+    },
+    "file": {
+     "offset": 128,
+     "size": 11
+    },
+    "id": "shdr:2",
+    "kind": "section",
+    "mem": null,
+    "name": ".shstrtab",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "segment": "phdr:0"
+    },
+    "file": {
+     "offset": 128,
+     "size": 203
+    },
+    "id": "slack:0:tail",
+    "kind": "page_slack",
+    "mem": {
+     "addr": "0x1080",
+     "size": "0xcb"
+    },
+    "name": "page slack (tail)",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "shentsize": "0x40",
+     "shnum": "0x3",
+     "shoff": "0x8b"
+    },
+    "file": {
+     "offset": 139,
+     "size": 192
+    },
+    "id": "shdr_table",
+    "kind": "shdr_table",
+    "mem": null,
+    "name": "Section header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 0,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x0",
+     "size": "0x0",
+     "type": "NULL"
+    },
+    "file": null,
+    "id": "shdr:0",
+    "kind": "section",
+    "mem": null,
+    "name": "",
+    "perms": null
+   }
+  ],
+  "schema": "format-inspector/layout@1",
+  "type": "EXEC"
+ },
+ "hostile_4": {
+  "class": "ELF64",
+  "endian": "little",
+  "entry": "0x0",
+  "entry_region": null,
+  "errors": [
+   "phdr:0: file range extends past end of file"
+  ],
+  "file_size": 337,
+  "format": "elf",
+  "limits": [],
+  "machine": "0x3e",
+  "machine_name": "x86-64",
+  "mappings": [
+   {
+    "file": {
+     "offset": 0,
+     "size": 337
+    },
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x20000000000"
+    },
+    "segment": "phdr:0",
+    "zero_fill": "0x10000000000"
+   }
+  ],
+  "page_size": 4096,
+  "parser": {
+   "name": "format-inspector",
+   "version": "*"
+  },
+  "regions": [
+   {
+    "attrs": {
+     "ehsize": "0x40",
+     "flags": "0x0",
+     "mem_via": "phdr:0"
+    },
+    "file": {
+     "offset": 0,
+     "size": 64
+    },
+    "id": "hdr",
+    "kind": "ehdr",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x40"
+    },
+    "name": "ELF header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "align": "0x1000",
+     "filesz": "0x10000000000",
+     "flags": "0x5",
+     "index": 0,
+     "offset": "0x0",
+     "paddr": "0x0",
+     "type": "LOAD"
+    },
+    "file": {
+     "offset": 0,
+     "size": 337
+    },
+    "id": "phdr:0",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x20000000000"
+    },
+    "name": "LOAD",
+    "perms": "R-X"
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "phentsize": "0x38",
+     "phnum": "0x1",
+     "phoff": "0x40"
+    },
+    "file": {
+     "offset": 64,
+     "size": 56
+    },
+    "id": "phdr_table",
+    "kind": "phdr_table",
+    "mem": {
+     "addr": "0x1040",
+     "size": "0x38"
+    },
+    "name": "Program header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x2",
+     "index": 1,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x78",
+     "size": "0x8",
+     "type": "PROGBITS"
+    },
+    "file": {
+     "offset": 120,
+     "size": 8
+    },
+    "id": "shdr:1",
+    "kind": "section",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x8"
+    },
+    "name": ".text",
+    "perms": "R--"
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 2,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x80",
+     "size": "0x11",
+     "type": "STRTAB"
+    },
+    "file": {
+     "offset": 128,
+     "size": 17
+    },
+    "id": "shdr:2",
+    "kind": "section",
+    "mem": null,
+    "name": ".shstrtab",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "shentsize": "0x40",
+     "shnum": "0x3",
+     "shoff": "0x91"
+    },
+    "file": {
+     "offset": 145,
+     "size": 192
+    },
+    "id": "shdr_table",
+    "kind": "shdr_table",
+    "mem": {
+     "addr": "0x1091",
+     "size": "0xc0"
+    },
+    "name": "Section header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 0,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x0",
+     "size": "0x0",
+     "type": "NULL"
+    },
+    "file": null,
+    "id": "shdr:0",
+    "kind": "section",
+    "mem": null,
+    "name": "",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "segment": "phdr:0"
+    },
+    "file": null,
+    "id": "zero:0",
+    "kind": "zero_fill",
+    "mem": {
+     "addr": "0x10000001000",
+     "size": "0x10000000000"
+    },
+    "name": "zero fill",
+    "perms": "R-X"
+   }
+  ],
+  "schema": "format-inspector/layout@1",
+  "type": "EXEC"
+ },
+ "hostile_5": {
+  "class": "ELF64",
+  "endian": "little",
+  "entry": "0x0",
+  "entry_region": null,
+  "errors": [
+   "phdr:0: file range extends past end of file"
+  ],
+  "file_size": 337,
+  "format": "elf",
+  "limits": [],
+  "machine": "0x3e",
+  "machine_name": "x86-64",
+  "mappings": [
+   {
+    "file": {
+     "offset": 337,
+     "size": 0
+    },
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x80"
+    },
+    "segment": "phdr:0",
+    "zero_fill": "0x0"
+   }
+  ],
+  "page_size": 4096,
+  "parser": {
+   "name": "format-inspector",
+   "version": "*"
+  },
+  "regions": [
+   {
+    "attrs": {
+     "ehsize": "0x40",
+     "flags": "0x0"
+    },
+    "file": {
+     "offset": 0,
+     "size": 64
+    },
+    "id": "hdr",
+    "kind": "ehdr",
+    "mem": null,
+    "name": "ELF header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "phentsize": "0x38",
+     "phnum": "0x1",
+     "phoff": "0x40"
+    },
+    "file": {
+     "offset": 64,
+     "size": 56
+    },
+    "id": "phdr_table",
+    "kind": "phdr_table",
+    "mem": null,
+    "name": "Program header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x2",
+     "index": 1,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x78",
+     "size": "0x8",
+     "type": "PROGBITS"
+    },
+    "file": {
+     "offset": 120,
+     "size": 8
+    },
+    "id": "shdr:1",
+    "kind": "section",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x8"
+    },
+    "name": ".text",
+    "perms": "R--"
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 2,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x80",
+     "size": "0x11",
+     "type": "STRTAB"
+    },
+    "file": {
+     "offset": 128,
+     "size": 17
+    },
+    "id": "shdr:2",
+    "kind": "section",
+    "mem": null,
+    "name": ".shstrtab",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "shentsize": "0x40",
+     "shnum": "0x3",
+     "shoff": "0x91"
+    },
+    "file": {
+     "offset": 145,
+     "size": 192
+    },
+    "id": "shdr_table",
+    "kind": "shdr_table",
+    "mem": null,
+    "name": "Section header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 0,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x0",
+     "size": "0x0",
+     "type": "NULL"
+    },
+    "file": null,
+    "id": "shdr:0",
+    "kind": "section",
+    "mem": null,
+    "name": "",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "align": "0x1000",
+     "filesz": "0x80",
+     "flags": "0x5",
+     "index": 0,
+     "offset": "0x8000000000000000",
+     "paddr": "0x0",
+     "type": "LOAD"
+    },
+    "file": null,
+    "id": "phdr:0",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x80"
+    },
+    "name": "LOAD",
+    "perms": "R-X"
+   }
+  ],
+  "schema": "format-inspector/layout@1",
+  "type": "EXEC"
+ },
+ "hostile_6": {
+  "class": "ELF64",
+  "endian": "little",
+  "entry": "0x0",
+  "entry_region": null,
+  "errors": [
+   "e_shstrndx does not name a section"
+  ],
+  "file_size": 337,
+  "format": "elf",
+  "limits": [],
+  "machine": "0x3e",
+  "machine_name": "x86-64",
+  "mappings": [
+   {
+    "file": {
+     "offset": 0,
+     "size": 128
+    },
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x80"
+    },
+    "segment": "phdr:0",
+    "zero_fill": "0x0"
+   }
+  ],
+  "page_size": 4096,
+  "parser": {
+   "name": "format-inspector",
+   "version": "*"
+  },
+  "regions": [
+   {
+    "attrs": {
+     "ehsize": "0x40",
+     "flags": "0x0",
+     "mem_via": "phdr:0"
+    },
+    "file": {
+     "offset": 0,
+     "size": 64
+    },
+    "id": "hdr",
+    "kind": "ehdr",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x40"
+    },
+    "name": "ELF header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "align": "0x1000",
+     "filesz": "0x80",
+     "flags": "0x5",
+     "index": 0,
+     "offset": "0x0",
+     "paddr": "0x0",
+     "type": "LOAD"
+    },
+    "file": {
+     "offset": 0,
+     "size": 128
+    },
+    "id": "phdr:0",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x80"
+    },
+    "name": "LOAD",
+    "perms": "R-X"
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "phentsize": "0x38",
+     "phnum": "0x1",
+     "phoff": "0x40"
+    },
+    "file": {
+     "offset": 64,
+     "size": 56
+    },
+    "id": "phdr_table",
+    "kind": "phdr_table",
+    "mem": {
+     "addr": "0x1040",
+     "size": "0x38"
+    },
+    "name": "Program header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x2",
+     "index": 1,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x78",
+     "size": "0x8",
+     "type": "PROGBITS"
+    },
+    "file": {
+     "offset": 120,
+     "size": 8
+    },
+    "id": "shdr:1",
+    "kind": "section",
+    "mem": {
+     "addr": "0x1000",
+     "size": "0x8"
+    },
+    "name": "",
+    "perms": "R--"
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 2,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x80",
+     "size": "0x11",
+     "type": "STRTAB"
+    },
+    "file": {
+     "offset": 128,
+     "size": 17
+    },
+    "id": "shdr:2",
+    "kind": "section",
+    "mem": null,
+    "name": "",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "segment": "phdr:0"
+    },
+    "file": {
+     "offset": 128,
+     "size": 209
+    },
+    "id": "slack:0:tail",
+    "kind": "page_slack",
+    "mem": {
+     "addr": "0x1080",
+     "size": "0xd1"
+    },
+    "name": "page slack (tail)",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "shentsize": "0x40",
+     "shnum": "0x3",
+     "shoff": "0x91"
+    },
+    "file": {
+     "offset": 145,
+     "size": 192
+    },
+    "id": "shdr_table",
+    "kind": "shdr_table",
+    "mem": null,
+    "name": "Section header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 0,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x0",
+     "size": "0x0",
+     "type": "NULL"
+    },
+    "file": null,
+    "id": "shdr:0",
+    "kind": "section",
+    "mem": null,
+    "name": "",
+    "perms": null
+   }
+  ],
+  "schema": "format-inspector/layout@1",
+  "type": "EXEC"
+ },
+ "not_elf": {
+  "errors": [
+   "not an ELF file"
+  ],
+  "file_size": 102,
+  "format": null,
+  "mappings": [],
+  "regions": [],
+  "schema": "format-inspector/layout@1"
+ },
+ "static_exec": {
+  "class": "ELF64",
+  "endian": "little",
+  "entry": "0x4000b0",
+  "entry_region": "shdr:1",
+  "errors": [],
+  "file_size": 652,
+  "format": "elf",
+  "limits": [],
+  "machine": "0x3e",
+  "machine_name": "x86-64",
+  "mappings": [
+   {
+    "file": {
+     "offset": 0,
+     "size": 240
+    },
+    "mem": {
+     "addr": "0x400000",
+     "size": "0xf0"
+    },
+    "segment": "phdr:0",
+    "zero_fill": "0x0"
+   },
+   {
+    "file": {
+     "offset": 240,
+     "size": 32
+    },
+    "mem": {
+     "addr": "0x6000f0",
+     "size": "0x120"
+    },
+    "segment": "phdr:1",
+    "zero_fill": "0x100"
+   }
+  ],
+  "page_size": 4096,
+  "parser": {
+   "name": "format-inspector",
+   "version": "*"
+  },
+  "regions": [
+   {
+    "attrs": {
+     "ehsize": "0x40",
+     "flags": "0x0",
+     "mem_via": "phdr:0"
+    },
+    "file": {
+     "offset": 0,
+     "size": 64
+    },
+    "id": "hdr",
+    "kind": "ehdr",
+    "mem": {
+     "addr": "0x400000",
+     "size": "0x40"
+    },
+    "name": "ELF header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "align": "0x1000",
+     "filesz": "0xf0",
+     "flags": "0x5",
+     "index": 0,
+     "offset": "0x0",
+     "paddr": "0x0",
+     "type": "LOAD"
+    },
+    "file": {
+     "offset": 0,
+     "size": 240
+    },
+    "id": "phdr:0",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x400000",
+     "size": "0xf0"
+    },
+    "name": "LOAD",
+    "perms": "R-X"
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:1",
+     "segment": "phdr:1"
+    },
+    "file": {
+     "offset": 0,
+     "size": 240
+    },
+    "id": "slack:1:head",
+    "kind": "page_slack",
+    "mem": {
+     "addr": "0x600000",
+     "size": "0xf0"
+    },
+    "name": "page slack (head)",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "phentsize": "0x38",
+     "phnum": "0x2",
+     "phoff": "0x40"
+    },
+    "file": {
+     "offset": 64,
+     "size": 112
+    },
+    "id": "phdr_table",
+    "kind": "phdr_table",
+    "mem": {
+     "addr": "0x400040",
+     "size": "0x70"
+    },
+    "name": "Program header table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x6",
+     "index": 1,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0xb0",
+     "size": "0x40",
+     "type": "PROGBITS"
+    },
+    "file": {
+     "offset": 176,
+     "size": 64
+    },
+    "id": "shdr:1",
+    "kind": "section",
+    "mem": {
+     "addr": "0x4000b0",
+     "size": "0x40"
+    },
+    "name": ".text",
+    "perms": "R-X"
+   },
+   {
+    "attrs": {
+     "mem_via": "phdr:0",
+     "segment": "phdr:0"
+    },
+    "file": {
+     "offset": 240,
+     "size": 412
+    },
+    "id": "slack:0:tail",
+    "kind": "page_slack",
+    "mem": {
+     "addr": "0x4000f0",
+     "size": "0x19c"
+    },
+    "name": "page slack (tail)",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "align": "0x1000",
+     "filesz": "0x20",
+     "flags": "0x6",
+     "index": 1,
+     "offset": "0xf0",
+     "paddr": "0x0",
+     "type": "LOAD"
+    },
+    "file": {
+     "offset": 240,
+     "size": 32
+    },
+    "id": "phdr:1",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x6000f0",
+     "size": "0x120"
+    },
+    "name": "LOAD",
+    "perms": "RW-"
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x3",
+     "index": 2,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0xf0",
+     "size": "0x20",
+     "type": "PROGBITS"
+    },
+    "file": {
+     "offset": 240,
+     "size": 32
+    },
+    "id": "shdr:2",
+    "kind": "section",
+    "mem": {
+     "addr": "0x6000f0",
+     "size": "0x20"
+    },
+    "name": ".data",
+    "perms": "RW-"
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 4,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x110",
+     "size": "0x1c",
+     "type": "STRTAB"
+    },
+    "file": {
+     "offset": 272,
+     "size": 28
+    },
+    "id": "shdr:4",
+    "kind": "section",
+    "mem": null,
+    "name": ".shstrtab",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "segment": "phdr:1"
+    },
+    "file": {
+     "offset": 272,
+     "size": 380
+    },
+    "id": "slack:1:tail",
+    "kind": "page_slack",
+    "mem": null,
+    "name": "page slack (tail)",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "shentsize": "0x40",
+     "shnum": "0x5",
+     "shoff": "0x12c"
+    },
+    "file": {
+     "offset": 300,
+     "size": 320
+    },
+    "id": "shdr_table",
+    "kind": "shdr_table",
+    "mem": null,
+    "name": "Section header table",
+    "perms": null
+   },
+   {
+    "attrs": {},
+    "file": {
+     "offset": 620,
+     "size": 32
+    },
+    "id": "range:overlay",
+    "kind": "overlay",
+    "mem": null,
+    "name": "overlay",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x0",
+     "index": 0,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x0",
+     "size": "0x0",
+     "type": "NULL"
+    },
+    "file": null,
+    "id": "shdr:0",
+    "kind": "section",
+    "mem": null,
+    "name": "",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "addralign": "0x1",
+     "entsize": "0x0",
+     "flags": "0x3",
+     "index": 3,
+     "info": "0x0",
+     "link": "0x0",
+     "offset": "0x110",
+     "size": "0x100",
+     "type": "NOBITS"
+    },
+    "file": null,
+    "id": "shdr:3",
+    "kind": "section",
+    "mem": {
+     "addr": "0x600110",
+     "size": "0x100"
+    },
+    "name": ".bss",
+    "perms": "RW-"
+   },
+   {
+    "attrs": {
+     "segment": "phdr:1"
+    },
+    "file": null,
+    "id": "zero:1",
+    "kind": "zero_fill",
+    "mem": {
+     "addr": "0x600110",
+     "size": "0x100"
+    },
+    "name": "zero fill",
+    "perms": "RW-"
+   }
+  ],
+  "schema": "format-inspector/layout@1",
+  "type": "EXEC"
+ },
+ "truncated_header": {
+  "errors": [
+   "truncated ELF header"
+  ],
+  "file_size": 27,
+  "format": null,
+  "mappings": [],
+  "regions": [],
+  "schema": "format-inspector/layout@1"
+ }
+}

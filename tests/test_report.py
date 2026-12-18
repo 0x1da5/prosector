@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
+import pegen
 from elfbuild import BASE, CODE_OFF, Spec, Sym, build
 
 import prosector.report as rep
@@ -201,3 +202,43 @@ def test_report_size_bounded() -> None:
     assert len(p.encode()) < 20 << 20
     s = _json_el(p, "strings")
     assert [lim["what"] for lim in s["limits"]].count("strings") == 1
+
+
+def _pe(n_exports: int = 0) -> bytes:
+    exp = pegen.export_blob(0x1000, 1, [0x2000] * n_exports, [(b"f%d" % i, i) for i in range(n_exports)])
+    return pegen.build(sections=[{"name": b".edata", "data": exp, "chars": pegen.RDATA}], dirs={0: (0x1000, len(exp))})
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_a_pe_page_embeds_the_second_schemas_and_the_same_policy() -> None:
+    """The page asks for layout@2 for every file; the policy and the script count do not change."""
+    p = rep.report(_pe(3), "a.exe")
+    assert _json_el(p, "layout")["schema"] == "format-inspector/layout@2" and _json_el(p, "layout")["format"] == "pe"
+    assert "disassembler/listing@2" in html.unescape(p)
+    csp = html.unescape(re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', p).group(1))  # type: ignore[union-attr]
+    assert csp.startswith("default-src 'none'; ") and "img-src" not in csp and p.count("<script") == 5
+    assert "AMD64 (0x8664)" in html.unescape(p) and "exports" in html.unescape(p)
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_an_elf_page_embeds_the_second_schema_otherwise_as_before() -> None:
+    assert _json_el(page(), "layout")["schema"] == "format-inspector/layout@2"
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_the_page_of_a_pe_with_twenty_thousand_exports_stays_bounded() -> None:
+    data = _pe(20_000)
+    t = time.monotonic()
+    p = rep.report(data, "big.dll")
+    assert time.monotonic() - t < 20 and len(p.encode()) < 20 << 20
+    assert len(_json_el(p, "layout")["exports"]) == 20_000
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_the_page_of_a_pe_with_long_shared_names_stays_bounded() -> None:
+    """One 300-byte string behind 20,000 name pointers and forwarders: the table text is budgeted (3 Mi characters; a control character is 6 bytes of JSON)."""
+    exp = pegen.shared_name_exports(0x1000, 20_000, b"\x01" * 300, forward=True)
+    data = pegen.build(sections=[{"name": b".edata", "data": exp, "chars": pegen.RDATA}], dirs={0: (0x1000, len(exp))})
+    p = rep.report(data, "big.dll")
+    assert len(p.encode()) < 20 << 20
+    assert any(x["what"] == "table_text" for x in _json_el(p, "layout")["limits"])

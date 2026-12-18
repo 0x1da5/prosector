@@ -84,3 +84,11 @@ button.copy { font-size: 11px; padding: 0 6px; margin-left: 6px; vertical-align:
 .lm-tbl tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--lm-chip); }
 button.lm-row-pick { all: unset; cursor: pointer; }
 button.lm-row-pick:focus-visible { outline: 2px solid var(--lm-chip); outline-offset: 1px; }
+
+/* the import and export tables: two tabs, the chosen one underlined; rows are read, not picked */
+.lm-ie-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--lm-line); margin-bottom: 6px; }
+.lm-ie-tab { all: unset; cursor: pointer; padding: 4px 12px; font-size: 12.5px; color: var(--lm-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.lm-ie-tab[aria-selected="true"] { color: var(--lm-fg); font-weight: 600; border-bottom-color: var(--lm-fg); }
+.lm-ie-tab:focus-visible { outline: 2px solid var(--lm-chip); outline-offset: 1px; }
+.lm-ie-scroll { overflow-x: auto; }
+.lm-ie .lm-tbl tbody tr { cursor: auto; }

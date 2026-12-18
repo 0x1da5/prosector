@@ -3,7 +3,7 @@
  * minimap says so and the strip draws its regions and marks alone. The help ("?") is the host's. */
 import { useMemo, type ReactNode } from 'react'
 import { HexView, type BlockSummary, type HexSource } from '../../kit'
-import type { LayoutModel } from '../../model'
+import type { AnyLayoutModel } from '../../model'
 import { useStripModel } from '../strip/useStripModel'
 import '../../inspector.css'
 import '../views.css'
@@ -11,7 +11,7 @@ import '../views.css'
 export interface HexExplorerProps {
   source: HexSource
   size: number
-  layout?: LayoutModel
+  layout?: AnyLayoutModel
   /** the offset to show and mark (a link to a byte, a place kept from another view) */
   at?: number
   /** told the offset at the top of the view as it changes */

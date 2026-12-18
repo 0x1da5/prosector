@@ -1,4 +1,4 @@
-import type { LayoutModel, Mapping, Region } from './model'
+import type { AnyLayoutModel, AnyRegion, Mapping } from './model'
 import { showInvisible } from './invisible'
 
 // Pure layout math for the map: one piecewise-linear scale per column (file offsets, memory addresses).
@@ -18,7 +18,8 @@ export type Band = {
   label: string
   /** true when the band contains a compressed span (its height is not to scale; the label keeps the true size) */
   compressed?: boolean
-  /** minor bands: non-LOAD segments (outer) and page slack / zero-fill (inner); drawn as narrow strips */
+  /** minor bands: segments the loader does not map (an ELF segment other than LOAD; outer) and page slack /
+   * zero-fill (inner); drawn as narrow strips */
   minor: boolean
   /** stacking slot within (lane, minor), for regions that overlap; 0 … MAX_SLOTS-1 */
   slot: number
@@ -100,11 +101,11 @@ export const toHex = (n: bigint | number): string => '0x' + n.toString(16)
 
 /** A region's display name (`short`: compact names for narrow maps); a name from the file (section, segment type)
  * shows bidi/invisible characters as escapes. */
-export function regionName(r: Region, short = false): string {
+export function regionName(r: AnyRegion, short = false): string {
   return showInvisible(rawRegionName(r, short))
 }
 
-function rawRegionName(r: Region, short: boolean): string {
+function rawRegionName(r: AnyRegion, short: boolean): string {
   switch (r.kind) {
     case 'ehdr':
       return short ? 'ELF hdr' : 'ELF header'
@@ -113,7 +114,9 @@ function rawRegionName(r: Region, short: boolean): string {
     case 'shdr_table':
       return short ? 'SHDRs' : 'section headers'
     case 'segment': {
-      const type = typeof r.attrs.type === 'string' ? r.attrs.type : r.name || 'segment'
+      // an ELF segment by its type and perms ("LOAD R-X"); a PE section by its name alone (its perms are shown beside)
+      if (typeof r.attrs.type !== 'string') return r.name || 'segment'
+      const type = r.attrs.type
       if (short && type === 'LOAD') return r.perms ?? 'LOAD'
       return r.perms ? `${type} ${r.perms}` : type
     }
@@ -133,7 +136,7 @@ function rawRegionName(r: Region, short: boolean): string {
 }
 
 /** The region's band label in one column: name, section permissions as text, true size (dropped when `short`). */
-export function bandLabel(r: Region, column: 'file' | 'mem', short = false): string {
+export function bandLabel(r: AnyRegion, column: 'file' | 'mem', short = false): string {
   const name = regionName(r, short)
   const perms = r.kind === 'section' && r.perms ? r.perms : null
   if (short) return perms ? `${name} ${perms}` : name
@@ -141,22 +144,27 @@ export function bandLabel(r: Region, column: 'file' | 'mem', short = false): str
   return [name, perms, size === undefined || size === null ? null : fmtSize(size)].filter(Boolean).join(' · ')
 }
 
-type Item = { region: Region; start: bigint; end: bigint }
+type Item = { region: AnyRegion; start: bigint; end: bigint }
 
 /** A model integer (file offset/size) as a non-negative BigInt. */
 const big = (n: number): bigint => BigInt(Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0)
 
 /** [start, end) of a region's file bytes as BigInt, null when it has none. An offset or size that is not a
  * non-negative integer (a hand-built model) is truncated, or read as 0, never thrown on. */
-export function fileExtent(r: Region): [bigint, bigint] | null {
+export function fileExtent(r: AnyRegion): [bigint, bigint] | null {
   if (!r.file) return null
   const start = big(r.file.offset)
   return [start, start + big(r.file.size)]
 }
 type Interval = [bigint, bigint]
 
-const isMinor = (r: Region): boolean =>
-  r.kind === 'segment' ? r.attrs.type !== 'LOAD' : r.kind === 'page_slack' || r.kind === 'zero_fill'
+/** Whether a region is a segment the loader maps: an ELF LOAD; in a PE every segment (the headers and each section,
+ * the units the loader maps). */
+export const isLoadSegment = (r: AnyRegion, format: string | null | undefined): boolean =>
+  r.kind === 'segment' && (format === 'pe' || r.attrs.type === 'LOAD')
+
+const isMinor = (r: AnyRegion, format: string | null | undefined): boolean =>
+  r.kind === 'segment' ? !isLoadSegment(r, format) : r.kind === 'page_slack' || r.kind === 'zero_fill'
 
 class ColumnScale {
   readonly bps: bigint[]
@@ -356,11 +364,11 @@ function pack(items: Item[]): { packed: Map<Item, Packed>; count: number } {
   return { packed, count }
 }
 
-function bandsFor(items: Item[], scale: ColumnScale): { bands: Band[]; slots: SlotCounts } {
+function bandsFor(items: Item[], scale: ColumnScale, format: string | null): { bands: Band[]; slots: SlotCounts } {
   const groups = { outer: [] as Item[], outerMinor: [] as Item[], inner: [] as Item[], innerMinor: [] as Item[] }
   for (const it of items) {
     const outer = it.region.kind === 'segment'
-    const minor = isMinor(it.region)
+    const minor = isMinor(it.region, format)
     groups[outer ? (minor ? 'outerMinor' : 'outer') : minor ? 'innerMinor' : 'inner'].push(it)
   }
   const info = new Map<Item, Packed>()
@@ -384,7 +392,7 @@ function bandsFor(items: Item[], scale: ColumnScale): { bands: Band[]; slots: Sl
       h: empty ? 2 : Math.max(0, y1 - y0),
       lane: it.region.kind === 'segment' ? 'outer' : 'inner',
       label: '', // set once grouping has decided which bands are drawn (labelled below)
-      minor: isMinor(it.region),
+      minor: isMinor(it.region, format),
       slot: p.slot,
       cluster: p.cluster,
     }
@@ -475,7 +483,7 @@ function group(bands: Band[], max: number, column: 'file' | 'mem', start: number
  * a readable memory range); a region with neither (e.g. a NULL section) has no band. A host uses this to list an
  * host inference whose region the map cannot show.
  */
-export function drawnRegions(model: LayoutModel): Set<string> {
+export function drawnRegions(model: AnyLayoutModel): Set<string> {
   const out = new Set<string>()
   for (const r of model.regions)
     if (r.file || (r.mem && hex(r.mem.addr) !== null && hex(r.mem.size) !== null)) out.add(r.id)
@@ -483,7 +491,7 @@ export function drawnRegions(model: LayoutModel): Set<string> {
 }
 
 /** Lays out both columns of the map for a model at the given column height. */
-export function layoutBands(model: LayoutModel, heightPx: number, opts: LayoutOpts = {}): BandLayout {
+export function layoutBands(model: AnyLayoutModel, heightPx: number, opts: LayoutOpts = {}): BandLayout {
   const minBand = opts.minBand ?? 6
   const frac = opts.compressAbove ?? 0.25
   const floor = BigInt(Math.max(0, Math.trunc(opts.compressMin ?? 0x10000)))
@@ -523,8 +531,8 @@ export function layoutBands(model: LayoutModel, heightPx: number, opts: LayoutOp
   }
   const memScale = new ColumnScale(memItems, memContent, [], heightPx, minBand, frac, floor)
 
-  const file = bandsFor(fileItems, fileScale)
-  const mem = bandsFor(memItems, memScale)
+  const file = bandsFor(fileItems, fileScale, model.format)
+  const mem = bandsFor(memItems, memScale, model.format)
 
   // entry: memory position from e_entry; file position through the LOAD whose file-backed bytes contain it
   // No LOAD (e.g. ET_REL, where e_entry 0 means "no entry point") → no marker; likewise an entry of 0 that no
@@ -545,7 +553,7 @@ export function layoutBands(model: LayoutModel, heightPx: number, opts: LayoutOp
   }
 
   const max = opts.maxBands ?? Infinity
-  const byId = new Map(model.regions.map((r) => [r.id, r]))
+  const byId = new Map<string, AnyRegion>(model.regions.map((r) => [r.id, r]))
   const labelled = (bands: Band[], column: 'file' | 'mem') => {
     for (const b of bands) if (!b.members) b.label = bandLabel(byId.get(b.id)!, column)
     return bands
@@ -568,7 +576,7 @@ export function layoutBands(model: LayoutModel, heightPx: number, opts: LayoutOp
 }
 
 /** Number of spans in the busier column; the component sizes its height from it. */
-export function spanCount(model: LayoutModel): number {
+export function spanCount(model: AnyLayoutModel): number {
   const f = new Set<number>()
   const m = new Set<bigint>()
   for (const r of model.regions) {
@@ -588,7 +596,7 @@ export function spanCount(model: LayoutModel): number {
  * bytes, and neither depends on the drawing height, width or minimum band height (those only move the marker's y).
  * A host uses this to list an inference about the entry that the map cannot show.
  */
-export function entryDrawn(model: LayoutModel): boolean {
+export function entryDrawn(model: AnyLayoutModel): boolean {
   // the same tests layoutBands makes, without laying anything out (a crafted model has tens of thousands of regions)
   const entry = hex(model.entry)
   if (entry === null || !model.mappings.length) return false

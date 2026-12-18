@@ -1,38 +1,39 @@
 // The report page's script: two tabs over the data the page carries as JSON (report.py writes the markup). Anatomy: the
-// layout map and its key, the regions, the selected region's fields and the hex view at its bytes. Body: the digests,
-// then (beside the facts report.py wrote) the views Strings, Hex and Disassembly (the listing report.py wrote). Built
-// into one file the Python package embeds (`npm run build`, vite.config.mjs); the page never loads anything else.
+// layout map and its key, the regions (and a PE's Imports | Exports), the selected region's fields and the hex view at
+// its bytes. Body: the digests, then (beside the facts report.py wrote) the views Strings, Hex and Disassembly (the
+// listing report.py wrote). Built into one file the Python package embeds (`npm run build`, vite.config.mjs); the page
+// never loads anything else.
 import { useMemo, useState, useSyncExternalStore, type JSX } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import type { HashesData, StringsData } from '../viewer/content'
 import type { HexSource } from '../viewer/kit'
 import { LayoutKey, LayoutMap, type LayoutKeyInfo } from '../viewer/LayoutMap'
-import type { LayoutModel } from '../viewer/model'
-import { HashesCard, HexExplorer, RegionDetail, RegionsTable, Strings } from '../viewer/views'
+import type { AnyLayoutModel } from '../viewer/model'
+import { HashesCard, HexExplorer, ImportsExports, RegionDetail, RegionsTable, Strings } from '../viewer/views'
 import { ownerOf } from '../viewer/views/strings/stringsModel'
 import './page.css'
 
-function MapAndKey({ model, selected, onSelect }: { model: LayoutModel; selected: string | null; onSelect: (id: string | null) => void }): JSX.Element {
+function MapAndKey({ model, selected, onSelect }: { model: AnyLayoutModel; selected: string | null; onSelect: (id: string | null) => void }): JSX.Element {
   const [key, setKey] = useState<LayoutKeyInfo>({ grouped: false, inferred: false })
   return (
     <>
       <LayoutMap model={model} selected={selected} onSelect={onSelect} onKey={setKey} readout="hover" />
       <details className="r-key">
         <summary>Key</summary>
-        <LayoutKey {...key} />
+        <LayoutKey {...key} format={model.format} />
       </details>
     </>
   )
 }
 
-function MapAlone({ model }: { model: LayoutModel }): JSX.Element {
+function MapAlone({ model }: { model: AnyLayoutModel }): JSX.Element {
   const [selected, setSelected] = useState<string | null>(null)
   return <MapAndKey model={model} selected={selected} onSelect={setSelected} />
 }
 
 /** Draws the map of `model` (and its key) into `el`: the test harness's page calls it with a fixture model. */
-export function mount(el: Element, model: LayoutModel): void {
+export function mount(el: Element, model: AnyLayoutModel): void {
   createRoot(el).render(<MapAlone model={model} />)
 }
 
@@ -142,7 +143,7 @@ function pageSource(id: string, held: Uint8Array, size: number, proxy: FrameProx
 
 // ---- the page
 
-type Data = { model: LayoutModel; hashes: HashesData; strings: StringsData; held: Uint8Array }
+type Data = { model: AnyLayoutModel; hashes: HashesData; strings: StringsData; held: Uint8Array }
 type Slots = { hashes: Element; strings: Element; hex: Element }
 
 function Page({ data, slots, proxy, showView }: { data: Data; slots: Slots; proxy: FrameProxy; showView: (v: string) => void }): JSX.Element {
@@ -164,7 +165,10 @@ function Page({ data, slots, proxy, showView }: { data: Data; slots: Slots; prox
     <>
       <MapAndKey model={model} selected={selected} onSelect={setSelected} />
       <div className="r-regions">
-        <RegionsTable model={model} selected={selected} onSelect={setSelected} />
+        <div className="r-tables">
+          <RegionsTable model={model} selected={selected} onSelect={setSelected} />
+          <ImportsExports model={model} />
+        </div>
         {region ? <RegionDetail region={region} model={model} /> : <p className="r-cap">Select a region in the map or the table for its fields.</p>}
       </div>
       <HexExplorer source={source} size={size} layout={model} at={region?.file ? region.file.offset : undefined} />
@@ -231,7 +235,7 @@ function json<T>(id: string): T | null {
 }
 const byId = (id: string) => document.getElementById(id)
 const el = byId('prosector-layout')
-const model = json<LayoutModel>('prosector-layout-data')
+const model = json<AnyLayoutModel>('prosector-layout-data')
 const hashes = json<HashesData>('prosector-hashes-data')
 const strings = json<StringsData>('prosector-strings-data')
 const prefix = json<Prefix>('prosector-bytes-data')

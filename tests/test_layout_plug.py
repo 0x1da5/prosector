@@ -1,27 +1,45 @@
-"""The layout plug has two halves in this folder: the JSON schema (tools/format-inspector/schema) and its TypeScript
+"""The layout plug has two halves in this folder: the JSON schemas (tools/format-inspector/schema) and their TypeScript
 mirror (viewer/model.ts). This test fails when they disagree on the schema id, the region kinds, or the field names
-and required-ness (not types) of any object type (CONTRACT.md). A host that pins a release can run it against that release."""
+and required-ness (not types) of any object type (CONTRACT.md), for `layout@1` and `layout@2` each. A host that pins a
+release can run it against that release."""
 
 from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 HERE = Path(__file__).parents[1]  # the prosector folder
-SCHEMA_FILE = HERE / "tools/format-inspector/schema/layout-1.schema.json"
 MODEL_TS = HERE / "viewer/model.ts"
 
-# schema object (None = the root) -> TS type name
-PAIRS: dict[str | None, str] = {
-    None: "LayoutModel",
-    "region": "Region",
-    "mapping": "Mapping",
-    "limit": "Limit",
-    "filerange": "FileRange",
-    "memrange": "MemRange",
-}
+
+@dataclass(frozen=True)
+class Plug:
+    """One schema version and the TS types that mirror it: schema object (None = the root) -> TS type name."""
+
+    version: int
+    pairs: dict[str | None, str]
+    kinds: str  # the TS type listing the region kinds
+
+    @property
+    def schema(self) -> dict[str, Any]:
+        return json.loads((HERE / f"tools/format-inspector/schema/layout-{self.version}.schema.json").read_text())
+
+
+_BOTH = {"mapping": "Mapping", "limit": "Limit", "filerange": "FileRange", "memrange": "MemRange"}
+PLUGS = [
+    Plug(1, {None: "LayoutModel", "region": "Region", **_BOTH}, "RegionKind"),
+    Plug(
+        2,
+        {None: "LayoutModel2", "region": "Region2", "import": "Import", "export": "Export", "pe": "PeInfo", **_BOTH},
+        "RegionKind2",
+    ),  # fmt: skip
+]
+each = pytest.mark.parametrize("plug", PLUGS, ids=lambda p: f"layout@{p.version}")
 
 
 def _flat(body: str) -> str:
@@ -67,17 +85,20 @@ def schema_fields(schema: dict[str, Any], key: str | None) -> tuple[set[str], se
     return set(node["properties"]), set(node["required"])
 
 
-def test_schema_id_matches_ts_header_and_python() -> None:
-    from format_inspector import SCHEMA
+@each
+def test_schema_id_matches_ts_header_and_python(plug: Plug) -> None:
+    from format_inspector import SCHEMA, SCHEMA_2
 
-    schema = json.loads(SCHEMA_FILE.read_text())
-    assert schema["$id"] == schema["properties"]["schema"]["const"] == SCHEMA
-    assert f"`{SCHEMA}`" in MODEL_TS.read_text()
+    schema = plug.schema
+    want = {1: SCHEMA, 2: SCHEMA_2}[plug.version]
+    assert schema["$id"] == schema["properties"]["schema"]["const"] == want
+    assert f"`{want}`" in MODEL_TS.read_text()
 
 
-def test_ts_mirror_fields_match_schema() -> None:
-    schema = json.loads(SCHEMA_FILE.read_text())
-    for key, ts_name in PAIRS.items():
+@each
+def test_ts_mirror_fields_match_schema(plug: Plug) -> None:
+    schema = plug.schema
+    for key, ts_name in plug.pairs.items():
         props, required = schema_fields(schema, key)
         ts = ts_fields(ts_name)
         assert set(ts) == props, f"{ts_name}: fields differ (ts {sorted(ts)} vs schema {sorted(props)})"
@@ -89,24 +110,34 @@ def test_ts_mirror_fields_match_schema() -> None:
             assert {f for f, req in ts.items() if req} == required, f"{ts_name}: required fields differ"
 
 
-def test_ts_parser_object_matches_schema() -> None:
-    schema = json.loads(SCHEMA_FILE.read_text())
-    props = set(schema["properties"]["parser"]["properties"])
+def test_ts_import_entry_matches_schema() -> None:
+    """layout@2's import entries are an inline object in the schema, `ImportEntry` in TS."""
+    node = PLUGS[1].schema["$defs"]["import"]["properties"]["entries"]["items"]
+    ts = ts_fields("ImportEntry")
+    assert set(ts) == set(node["properties"])
+    assert {f for f, req in ts.items() if req} == set(node["required"])
+
+
+@each
+def test_ts_parser_object_matches_schema(plug: Plug) -> None:
+    props = set(plug.schema["properties"]["parser"]["properties"])
     src = MODEL_TS.read_text()
-    m = re.search(r"\bparser\??:\s*\{", src)
+    m = re.search(rf"export type {plug.pairs[None]}\s*=\s*\{{", src)
     assert m
-    assert set(_fields_after(src, m)) == props
+    p = re.search(r"\bparser\??:\s*\{", src[m.end() :])
+    assert p
+    assert set(_fields_after(src[m.end() :], p)) == props
 
 
-def test_every_schema_object_def_is_paired() -> None:
-    schema = json.loads(SCHEMA_FILE.read_text())
-    objects = {k for k, v in schema["$defs"].items() if v.get("type") == "object"}
-    assert objects == {k for k in PAIRS if k is not None}, "unpaired schema $defs object type"
+@each
+def test_every_schema_object_def_is_paired(plug: Plug) -> None:
+    objects = {k for k, v in plug.schema["$defs"].items() if v.get("type") == "object"}
+    assert objects == {k for k in plug.pairs if k is not None}, "unpaired schema $defs object type"
 
 
-def test_ts_region_kinds_match_schema() -> None:
-    schema = json.loads(SCHEMA_FILE.read_text())
-    kinds = set(schema["$defs"]["region"]["properties"]["kind"]["enum"])
-    m = re.search(r"export type RegionKind\s*=([^\n]*(?:\n\s*\|[^\n]*)*)", MODEL_TS.read_text())
+@each
+def test_ts_region_kinds_match_schema(plug: Plug) -> None:
+    kinds = set(plug.schema["$defs"]["region"]["properties"]["kind"]["enum"])
+    m = re.search(rf"export type {plug.kinds}\s*=([^\n]*(?:\n\s*\|[^\n]*)*)", MODEL_TS.read_text())
     assert m
     assert set(re.findall(r"'(\w+)'", m.group(1))) == kinds

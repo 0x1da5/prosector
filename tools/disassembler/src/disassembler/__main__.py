@@ -1,6 +1,6 @@
 """CLI: `python -m disassembler listing <path> [--tsv FILE] [--idx FILE] [--time-budget S]`.
 
-Prints the listing@1 model as JSON (sorted keys) on stdout; the instruction listing and its index go to the
+Prints the listing@1 (or, with --schema 2 or for a PE file, listing@2) model as JSON (sorted keys) on stdout; the instruction listing and its index go to the
 files named (they are not printed)."""
 
 from __future__ import annotations
@@ -42,6 +42,13 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     lp = sub.add_parser("listing", help="print the listing model of a file as JSON")
     lp.add_argument("path")
+    lp.add_argument(
+        "--schema",
+        type=int,
+        choices=(1, 2),
+        default=None,
+        help="listing schema version (default: 1 for an ELF file, 2 for a PE file)",
+    )
     lp.add_argument("--tsv", help="write the instruction listing here")
     lp.add_argument("--idx", help="write the listing index (JSON) here")
     lp.add_argument("--time-budget", type=seconds, default=None, help="seconds the walk may take (above 0)")
@@ -55,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as e:
         print(f"disassembler: cannot read {shown(args.path)}: {e.strerror or e}", file=sys.stderr)
         return 2
-    result = disassemble(data, caps=Caps(time_s=args.time_budget))
+    result = disassemble(data, caps=Caps(time_s=args.time_budget), schema=args.schema)
     idx = json.dumps(result.index, sort_keys=True) + "\n"
     for path, body in ((args.tsv, result.tsv), (args.idx, idx.encode())):
         if path:

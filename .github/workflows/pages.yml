@@ -36,6 +36,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: uv sync --locked
+      - run: sudo apt-get update && sudo apt-get install -y mingw-w64
       - run: scripts/site.sh "$RUNNER_TEMP/site"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

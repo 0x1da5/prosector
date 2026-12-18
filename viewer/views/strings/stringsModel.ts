@@ -4,7 +4,7 @@
 import { matchesSpec, type SearchSpec } from '../../kit/search'
 import type { TickBins, TickStyle } from '../../kit/source'
 import type { StringEncoding, StringItem, StringsData } from '../../content'
-import type { Region } from '../../model'
+import type { AnyRegion } from '../../model'
 
 export const PAGE = 200
 export const KINDS: StringEncoding[] = ['ascii', 'utf-16le']
@@ -67,8 +67,8 @@ export function binTicks(list: readonly StringItem[], spec: SearchSpec, start: n
 }
 
 /** The smallest region whose file bytes hold `off` (ties by id): the region that owns the byte. */
-export function ownerOf(regions: readonly Region[], off: number): Region | undefined {
-  let best: Region | undefined
+export function ownerOf<R extends AnyRegion>(regions: readonly R[], off: number): R | undefined {
+  let best: R | undefined
   for (const r of regions) {
     const f = r.file
     if (!f || off < f.offset || off >= f.offset + f.size) continue

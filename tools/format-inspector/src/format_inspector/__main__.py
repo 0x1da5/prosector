@@ -18,13 +18,20 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     lp = sub.add_parser("layout", help="print the layout model of a file as JSON")
     lp.add_argument("path")
+    lp.add_argument(
+        "--schema",
+        type=int,
+        choices=(1, 2),
+        default=None,
+        help="layout schema version (default: 1 for an ELF file, 2 for a PE file)",
+    )
     args = ap.parse_args(argv)
     try:
         data = read_file(args.path)
     except OSError as e:
         print(f"format_inspector: cannot read {shown(args.path)}: {e.strerror or e}", file=sys.stderr)
         return 2
-    text = json.dumps(layout(data), sort_keys=True, indent=2) + "\n"
+    text = json.dumps(layout(data, args.schema), sort_keys=True, indent=2) + "\n"
     try:
         sys.stdout.write(text)
         sys.stdout.flush()

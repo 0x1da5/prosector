@@ -91,3 +91,56 @@ class Space:
             else:
                 out.append((s, e))
         return out
+
+
+class Image:
+    """Every mapped byte of a model, executable or not, as its mappings place it: a file byte, zero fill (past the
+    mapping's file part, its last `zero_fill` bytes), or no byte (a file part cut off by the end of the file). Where
+    two mappings claim one address the earlier one wins, as in `Space`. Reads tables the walk needs (PE: the TLS
+    directory and callbacks, `.pdata`)."""
+
+    def __init__(self, model: dict[str, Any]) -> None:
+        pieces: list[tuple[int, int, int | None]] = []  # (vstart, vend, file offset of vstart; None: zero fill)
+        claimed: list[tuple[int, int]] = []
+        mappings = model.get("mappings")
+        for m in cast("list[Any]", mappings) if isinstance(mappings, list) else []:
+            if not isinstance(m, dict):
+                continue
+            d = cast("dict[str, Any]", m)
+            f, mem = d.get("file"), d.get("mem")
+            if not isinstance(f, dict) or not isinstance(mem, dict):
+                continue
+            fd, md = cast("dict[str, Any]", f), cast("dict[str, Any]", mem)
+            off, fsize = fd.get("offset"), fd.get("size")
+            addr, msize, zero = hexint(md.get("addr")), hexint(md.get("size")), hexint(d.get("zero_fill")) or 0
+            if not isinstance(off, int) or off < 0 or not isinstance(fsize, int) or addr is None or not msize:
+                continue
+            fend = addr + min(max(fsize, 0), msize)
+            zstart = max(fend, addr + msize - min(zero, msize))
+            for a, b in _claim(claimed, addr, addr + msize):
+                if a < fend:
+                    pieces.append((a, min(b, fend), off + (a - addr)))
+                if max(a, zstart) < b:
+                    pieces.append((max(a, zstart), b, None))
+        pieces.sort(key=lambda p: p[0])
+        self._pieces = pieces
+        self._starts = [p[0] for p in pieces]
+
+    def read(self, data: bytes, vaddr: int, n: int) -> bytes:
+        """Up to `n` bytes from `vaddr`; shorter where a byte with no source comes first."""
+        out = bytearray()
+        while len(out) < n:
+            at = vaddr + len(out)
+            i = bisect.bisect_right(self._starts, at) - 1
+            if i < 0 or at >= self._pieces[i][1]:
+                break
+            a, b, off = self._pieces[i]
+            k = min(b - at, n - len(out))
+            if off is None:
+                out += bytes(k)
+                continue
+            got = data[off + (at - a) : off + (at - a) + k]
+            out += got
+            if len(got) < k:
+                break
+        return bytes(out)

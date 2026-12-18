@@ -33,14 +33,17 @@ def layout_facts(model: Model) -> Facts:
     parser: dict[str, Any] = model.get("parser") or {}
     out: Facts = [("size", f"{_n(model['file_size'])} bytes")]
     if model.get("format") is None:
-        out.append(("format", "not recognised (format-inspector reads ELF)"))
+        out.append(("format", "not recognised (format-inspector reads ELF and PE)"))
     else:
         machine = shown(model.get("machine_name") or "unknown machine")
+        pe: dict[str, Any] = model.get("pe") or {}
+        kind = f"type {_dash(model.get('type'))}" if model["format"] == "elf" else _dash(model.get("type"))
+        sub = f", subsystem {_dash(pe.get('subsystem'))}" if model["format"] == "pe" else ""
         out.append(
             (
                 "format",
-                f"{_dash(model.get('class'))} {_dash(model.get('endian'))} endian, type {_dash(model.get('type'))},"
-                f" {machine} ({_dash(model.get('machine'))})",
+                f"{_dash(model.get('class'))} {_dash(model.get('endian'))} endian, {kind},"
+                f" {machine} ({_dash(model.get('machine'))}){sub}",
             )
         )
         rid = model.get("entry_region")
@@ -48,6 +51,16 @@ def layout_facts(model: Model) -> Facts:
         names = {str(r["id"]): str(r["name"]) for r in regions}
         where = f" in {shown(names.get(rid) or '?')} ({shown(rid)})" if rid else ""
         out.append(("entry", f"{_dash(model.get('entry'))}{where}"))
+        if model["format"] == "pe":
+            dlls: list[dict[str, Any]] = model.get("imports") or []
+            entries = sum(len(d.get("entries") or []) for d in dlls)
+            out.append(
+                (
+                    "imports",
+                    f"{_count(model, 'imports', 'DLL')}, {_n(entries)} {'entry' if entries == 1 else 'entries'}",
+                )
+            )
+            out.append(("exports", _count(model, "exports", "entry", "entries")))
     by = f" ({shown(str(parser.get('name')))} {shown(str(parser.get('version')))})" if parser else ""
     out.append(("schema", f"{shown(model['schema'])}{by}"))
     return out
@@ -180,7 +193,53 @@ def layout_text(model: Model, name: str, digests: Model | None = None) -> Iterat
                 for m in mappings
             ),
         )
+    yield from _tables_text(model)
     yield from _notes_text(model)
+
+
+LISTED = 20  # imports and exports printed by `inspect`; `--json` has them all
+
+
+def _entry(e: dict[str, Any]) -> str:
+    """An import's name, else `#ordinal`, else `-` (a model with neither)."""
+    if e.get("name") is not None:
+        return shown(e["name"]) or '""'
+    return "-" if e.get("ordinal") is None else f"#{e['ordinal']}"
+
+
+def _tables_text(model: Model) -> Iterator[str]:
+    """A PE's import and export entries, the first `LISTED` of each (an import by name or `#ordinal`)."""
+    dlls: list[dict[str, Any]] = model.get("imports") or []
+    imports: list[list[str]] = []
+    for d in dlls:
+        entries: list[dict[str, Any]] = d.get("entries") or []
+        dll = shown(d["dll"]) + (" (delay)" if d.get("kind") == "delay" else "")
+        imports += [[dll, _entry(e)] for e in entries]
+    exports: list[dict[str, Any]] = model.get("exports") or []
+    for head, rows, cols in (
+        (
+            "imports",
+            imports,
+            ["dll", "entry"],
+        ),
+        (
+            "exports",
+            [
+                [
+                    str(e["ordinal"]),
+                    shown(e["name"]) if e.get("name") else "-",
+                    str(e["rva"]),
+                    "forwarded to " + (shown(e["forwarder"]) or '""') if e.get("forwarder") is not None else "-",
+                ]
+                for e in exports
+            ],
+            ["ordinal", "name", "rva", "forwarder"],
+        ),
+    ):
+        if rows:
+            yield ""
+            yield f"{head} ({len(rows)})" if len(rows) <= LISTED else f"{head} (first {LISTED} of {_n(len(rows))})"
+            yield from table(cols, rows[:LISTED])
 
 
 class Line:

@@ -49,6 +49,9 @@ Facts only; judgments belong to the host.
   and `attrs` is a lowercase hex string (`"0xffffffff81000000"`), so nothing is lost above 2^53. Index ids are
   plain integers: `attrs.index` (the header's position in its table) is an int, not hex.
 - `mappings[]`: one per PT_LOAD: `{segment, file, mem, zero_fill}`.
+- PE caps (each in `limits[]`): 512 import DLLs (`import_dlls`), 20,000 import entries (`import_entries`), 20,000 exports
+  (`exports`, `export_names`), and 3 Mi characters of import, DLL and export names and forwarders in all (`table_text`:
+  rows past it are not listed; `total` is the rows there are, as far as they were counted).
 - `limits[]` (`{what, shown, total}`) reports anything capped. `errors[]` lists what the parser noticed while reading
   the headers, as plain facts: header fields that point outside the file (e_phoff, e_shoff, a segment's or section's
   file range), header tables cut off by the end of the file or with a too-small entry size, e_shstrndx naming no

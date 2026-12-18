@@ -3,10 +3,10 @@
    function table, constants in .rodata, a table in .data, a buffer in .bss, ASCII and UTF-16LE strings. */
 #include <stdio.h>
 #include <string.h>
-#include <uchar.h>
 
 static const char *const greetings[] = {"hello", "bonjour", "hola", "ciao", "hallo"};
-static const char16_t title[] = u"prosector demo file";
+/* UTF-16 text as plain 16-bit values, so the file builds with any compiler (no <uchar.h> needed) */
+static const unsigned short title[] = {'p','r','o','s','e','c','t','o','r',' ','d','e','m','o',' ','f','i','l','e',0};
 static int counts[8] = {1, 2, 3, 5, 8, 13, 21, 34};
 static char buffer[4096];
 static int ready;

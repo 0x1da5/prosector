@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { ELF } from './elf'
+import { PE } from './pe'
 
 // Real pages: `prosector report` on files built here (a small ELF made with struct by the format inspector's test
 // helper, and plain byte patterns), opened over file:// with their own CSP. Each fails on any policy violation, page
@@ -15,13 +16,16 @@ const ROOT = join(__dirname, '..', '..')
 const hasUv = spawnSync('uv', ['--version']).status === 0
 const uv = (...args: string[]) => execFileSync('uv', ['run', '--no-sync', ...args], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] })
 
-/** Writes `bytes` (the small ELF when omitted) and its report page into a new folder; the page's file:// URL. */
-function reportOf(name: string, bytes?: Buffer): string {
+/** Writes `bytes` (the small ELF when omitted, or the PE recipe's `pe` kind) and its report page into a new folder;
+ * the page's file:// URL. */
+function reportOf(name: string, bytes?: Buffer, pe?: 'small' | 'dense' | 'hostile'): string {
   const dir = mkdtempSync(join(tmpdir(), 'prosector-page-'))
   const file = join(dir, name)
   const html = join(dir, `${name}.html`)
+  const tests = join(ROOT, 'tools', 'format-inspector', 'tests')
   if (bytes) writeFileSync(file, bytes)
-  else uv('python', '-I', '-c', ELF, join(ROOT, 'tools', 'format-inspector', 'tests'), file)
+  else if (pe) uv('python', '-I', '-c', PE, tests, file, pe)
+  else uv('python', '-I', '-c', ELF, tests, file)
   uv('prosector', 'report', file, '-o', html)
   return pathToFileURL(html).href
 }
@@ -165,6 +169,73 @@ test.describe('real pages', () => {
       else await expect(hex.getByTestId('hx-status')).toHaveText('')
       await view(page, 'Disassembly').click()
       await expect(body.getByText('No instructions were decoded.')).toBeVisible()
+      expect(problems).toEqual([])
+    })
+
+  test('pe-small: sections drawn as mapped segments, Characteristics in the detail, Imports | Exports under the regions', async ({ page }) => {
+    const problems = await open(page, reportOf('small.dll', undefined, 'small'))
+    const anatomy = panel(page, 'Anatomy')
+    const map = anatomy.locator('#prosector-layout .lm').first()
+    for (const column of ['file', 'mem'])
+      await expect(map.locator(`[data-region="sec:0"][data-column="${column}"]`)).toContainText('.text R-X')
+    await map.locator('[data-region="sec:0"][data-column="file"]').click()
+    const detail = anatomy.getByTestId('layout-detail')
+    await expect(detail.locator('.lm-detail-name')).toHaveText('.text')
+    await expect(detail.getByTestId('pe-characteristics')).toHaveText('0x60000020 CNT_CODE MEM_EXECUTE MEM_READ')
+    await expect(detail.getByTestId('layout-perms-bridge')).toHaveCount(0)
+    const ie = anatomy.getByTestId('imports-exports')
+    await expect(ie.getByTestId('imp-row')).toHaveCount(3)
+    await expect(ie.getByTestId('imp-row').nth(1)).toContainText('#7')
+    await ie.getByRole('tab', { name: /Exports/ }).click()
+    await expect(ie.getByTestId('exp-row').nth(1)).toContainText('OTHER.Target')
+    await expect(ie.getByTestId('exp-row').nth(2)).toContainText('(no name)')
+    await page.locator('details.r-key summary').click()
+    await expect(page.locator('.lm-key')).toContainText('section or headers, as the loader maps them')
+    await tab(page, 'Body').click()
+    await expect(panel(page, 'Body').locator('dl.r-facts').first()).toContainText('PE32+')
+    expect(problems).toEqual([])
+  })
+
+  test('pe-dense: 3,000 sections and 20,000 exports, paged, no errors', async ({ page }) => {
+    const problems = await open(page, reportOf('dense.dll', undefined, 'dense'))
+    const anatomy = panel(page, 'Anatomy')
+    await expect(anatomy.locator('#prosector-layout svg.lm-svg')).toBeVisible()
+    await expect(anatomy.getByTestId('regions-table').getByTestId('regions-range')).toHaveText(/^1–200 of 3\d{3}$/)
+    const ie = anatomy.getByTestId('imports-exports')
+    await ie.getByRole('tab', { name: /Exports/ }).click()
+    await expect(ie.getByTestId('exports-range')).toHaveText('1–200 of 20000')
+    await expect(ie.getByTestId('exp-row')).toHaveCount(200)
+    expect(problems).toEqual([])
+  })
+
+  test('pe-hostile: markup and U+202E in a section, DLL and export name stay text, escaped', async ({ page }) => {
+    const problems = await open(page, reportOf('hostile.dll', undefined, 'hostile'))
+    const anatomy = panel(page, 'Anatomy')
+    await anatomy.getByTestId('regions-table').locator('tr[data-region="sec:0"] button').click()
+    await expect(anatomy.getByTestId('layout-detail').locator('.lm-detail-name')).toHaveText('<b>⟨U+202E⟩.t')
+    const ie = anatomy.getByTestId('imports-exports')
+    await expect(ie.getByTestId('imp-row').first()).toContainText('<b>')
+    await ie.getByRole('tab', { name: /Exports/ }).click()
+    await expect(ie.getByTestId('exp-row').first()).toContainText('<b>')
+    // the hex view's status line has <b>s of its own; the map, the tables and the detail have none
+    await expect(anatomy.locator('svg.lm-svg b, [data-testid="imports-exports"] b, [data-testid="regions-table"] b, [data-testid="layout-detail"] b')).toHaveCount(0)
+    expect(problems).toEqual([])
+  })
+
+  for (const colorScheme of ['light', 'dark'] as const)
+    test(`pe-small in ${colorScheme}: the tables take the page's colours`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme })
+      const problems = await open(page, reportOf('small.dll', undefined, 'small'))
+      const cell = panel(page, 'Anatomy').getByTestId('imp-row').first().locator('td').first()
+      const [fg, tabOn, tabOff] = await Promise.all([
+        cell.evaluate((e) => getComputedStyle(e).color),
+        page.getByRole('tab', { name: /Imports/ }).evaluate((e) => getComputedStyle(e).borderBottomColor),
+        page.getByRole('tab', { name: /Exports/ }).evaluate((e) => getComputedStyle(e).borderBottomColor),
+      ])
+      const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      expect(bg).toBe(colorScheme === 'dark' ? 'rgb(24, 28, 36)' : 'rgb(255, 255, 255)')
+      expect(fg).not.toBe(bg)
+      expect(tabOn).not.toBe(tabOff) // the chosen table's tab is marked by more than its text
       expect(problems).toEqual([])
     })
 
