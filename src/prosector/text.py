@@ -200,6 +200,13 @@ def layout_text(model: Model, name: str, digests: Model | None = None) -> Iterat
 LISTED = 20  # imports and exports printed by `inspect`; `--json` has them all
 
 
+def _entry(e: dict[str, Any]) -> str:
+    """An import's name, else `#ordinal`, else `-` (a model with neither)."""
+    if e.get("name") is not None:
+        return shown(e["name"]) or '""'
+    return "-" if e.get("ordinal") is None else f"#{e['ordinal']}"
+
+
 def _tables_text(model: Model) -> Iterator[str]:
     """A PE's import and export entries, the first `LISTED` of each (an import by name or `#ordinal`)."""
     dlls: list[dict[str, Any]] = model.get("imports") or []
@@ -207,7 +214,7 @@ def _tables_text(model: Model) -> Iterator[str]:
     for d in dlls:
         entries: list[dict[str, Any]] = d.get("entries") or []
         dll = shown(d["dll"]) + (" (delay)" if d.get("kind") == "delay" else "")
-        imports += [[dll, shown(e["name"]) if e.get("name") else f"#{e['ordinal']}"] for e in entries]
+        imports += [[dll, _entry(e)] for e in entries]
     exports: list[dict[str, Any]] = model.get("exports") or []
     for head, rows, cols in (
         (
@@ -222,7 +229,7 @@ def _tables_text(model: Model) -> Iterator[str]:
                     str(e["ordinal"]),
                     shown(e["name"]) if e.get("name") else "-",
                     str(e["rva"]),
-                    f"forwarded to {shown(e['forwarder'])}" if e.get("forwarder") else "-",
+                    "forwarded to " + (shown(e["forwarder"]) or '""') if e.get("forwarder") is not None else "-",
                 ]
                 for e in exports
             ],

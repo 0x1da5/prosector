@@ -336,3 +336,21 @@ def test_a_pe_asked_for_the_first_schema_says_it_needs_the_second(
 ) -> None:
     rc, out = run(capsys, main, ["inspect", "--schema", "1", str(pe(tmp_path))])
     assert rc == 0 and "a PE file needs format-inspector/layout@2 (--schema 2)" in out
+
+
+def test_table_text_shows_an_unnamed_import_and_an_empty_forwarder() -> None:
+    """[PE §Import Lookup Table]: an entry that is by ordinal has its ordinal; a model that has neither name nor
+    ordinal prints `-`, not `#None`. [PE §Export Address Table]: a forwarder that is the empty string is a forwarder."""
+    from prosector.text import _tables_text
+
+    model = {
+        "imports": [{"dll": "a.dll", "kind": "import", "entries": [{"name": None, "ordinal": None, "hint": None}]}],
+        "exports": [
+            {"ordinal": 1, "name": "f", "rva": "0x1", "forwarder": ""},
+            {"ordinal": 2, "name": None, "rva": "0x2", "forwarder": None},
+        ],
+    }
+    out = "\n".join(_tables_text(model))  # type: ignore[arg-type]
+    assert "#None" not in out and "a.dll -" in " ".join(out.split())
+    w = " ".join(out.split())
+    assert '1 f 0x1 forwarded to ""' in w and "2 - 0x2 -" in w
