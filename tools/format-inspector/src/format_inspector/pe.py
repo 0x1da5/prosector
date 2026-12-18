@@ -255,6 +255,7 @@ def read(data: bytes, h: PeHeaders, rva: int, n: int) -> bytes:
 Note = Callable[[str], None]
 Limits = list[dict[str, str | int]]  # `limits[]` rows: {what, shown, total}
 _CHUNK = 1 << 16  # bytes a read when a table is counted past its cap
+_STOPPED = "{what}: count stopped after {n} bytes, as many as the file holds; its total is what was counted"
 
 
 def _past_image(h: PeHeaders, rva: int, what: str, note: Note) -> None:
@@ -314,10 +315,14 @@ class _Desc:
 def _rows(data: bytes, h: PeHeaders, rva: int, size: int, what: str, note: Note) -> tuple[list[bytes], int]:
     """The rows of a directory table up to its zero row ([PE §Import Directory Table]: "The last directory entry is
     empty (filled with null values)"; the delay-load table is "organized ... just as" it [PE §The Delay-Load
-    Directory Table]): at most MAX_DLLS rows, and how many there are (counted on past the cap)."""
+    Directory Table]): at most MAX_DLLS rows, and how many there are (counted on past the cap, reading no more bytes
+    than the file holds: sections may map the same file bytes many times)."""
     rows: list[bytes] = []
     total, zero, per = 0, bytes(size), _CHUNK // size
     while True:
+        if size * total >= len(data):
+            note(_STOPPED.format(what=what, n=size * total))
+            return rows, total
         b = read(data, h, rva + size * total, size * per)
         k = len(b) // size
         for j in range(k):
@@ -389,12 +394,14 @@ def _lookup_word(h: PeHeaders, v: int, what: str, note: Note) -> tuple[bool, int
     return False, v & 0x7FFFFFFF
 
 
-def _count_words(data: bytes, h: PeHeaders, starts: list[int], w: int) -> dict[int, int]:
+def _count_words(data: bytes, h: PeHeaders, starts: list[int], w: int, note: Note) -> dict[int, int]:
     """For each start RVA, the number of w-byte words before the first zero one ([PE §Import Lookup Table]: "The last
     entry is set to zero (NULL)") or before the bytes end. Counted from the highest start down, each stopping at the
-    start above it in the same alignment class, so shared tables are read once, not once a DLL."""
+    start above it in the same alignment class, so shared tables are read once, not once a DLL. Reads no more bytes in
+    all than the file holds (sections may map the same file bytes many times); past that a count stops."""
     out: dict[int, int] = {}
     above: dict[int, int] = {}
+    budget = len(data)
     for x in sorted(set(starts), reverse=True):
         y = above.get(x % w)
         n, r = 0, x
@@ -402,14 +409,20 @@ def _count_words(data: bytes, h: PeHeaders, starts: list[int], w: int) -> dict[i
             if y is not None and r >= y:
                 n += out[y]
                 break
-            want = _CHUNK if y is None else min(_CHUNK, y - r)
+            if budget <= 0:
+                note(_STOPPED.format(what="import lookup tables", n=len(data)))
+                break
+            want = min(_CHUNK, budget) // w * w or w
+            want = want if y is None else min(want, y - r)
             b = read(data, h, r, want)
             k = len(b) // w
             words = memoryview(b[: k * w]).cast("Q" if w == 8 else "I").tolist()
             if 0 in words:
                 n += words.index(0)
+                budget -= w * (words.index(0) + 1)
                 break
             n += k
+            budget -= max(len(b), w)
             if len(b) < want:
                 break
             r += want
@@ -462,7 +475,7 @@ def imports(data: bytes, h: PeHeaders, note: Note, limits: Limits) -> list[Impor
             r += w
         out.append(Import(dll, d.kind, d.iat, tuple(entries)))
     if rest:
-        counts = _count_words(data, h, rest, w)
+        counts = _count_words(data, h, rest, w, note)
         limits.append({"what": "import_entries", "shown": shown, "total": shown + sum(counts[x] for x in rest)})
     return out
 

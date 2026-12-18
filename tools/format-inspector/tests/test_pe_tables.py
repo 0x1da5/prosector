@@ -199,6 +199,30 @@ def test_counting_past_the_cap_is_bounded() -> None:
     assert lim["shown"] == 20_000 and lim["total"] == sum(words - i for i in range(300))
 
 
+def test_counting_past_the_cap_is_bounded_by_the_file_size() -> None:
+    """Hostile: 4,000 sections mapping the same 1 MiB of non-zero bytes at consecutive addresses make ~4 GiB of image
+    with no zero row or word. Counting past a cap reads at most as many bytes as the file holds, then stops with an
+    error; `limits.total` is what was counted so far."""
+    import time
+
+    mib = 0x100000
+    rows = pegen.import_blob(VA, [(b"d%d" % i, []) for i in range(1)])[:20]  # one row, no zero row after it
+    data_ = rows.ljust(mib, b"\x01")
+    secs = [{"name": b".t", "data": data_ if i == 0 else b"", "va": mib * (i + 1), "vsize": mib, "raw_size": mib,
+             "raw_ptr": 0x200000, "chars": pegen.RDATA} for i in range(4000)]  # fmt: skip
+    data = pegen.build(sections=secs, dirs={IMPORT: (mib, 40), DELAY: (mib, 40)}, size_of_image=0xFFFFF000)
+    t = time.monotonic()
+    m = valid(layout(data))
+    assert time.monotonic() - t < 2
+    lim = next(x for x in m["limits"] if x["what"] == "import_dlls")
+    assert lim["shown"] == 512 and lim["total"] <= 2 * len(data) // 20
+    assert has(m, "import directory", "count stopped") and has(m, "delay-load directory", "count stopped")
+    # rows 1-511 point their lookup tables at 0x01010101, inside the same aliased bytes: the entry count stops too
+    # (its error comes after the 200 kept, so the bound is checked on the total)
+    ent = next(x for x in m["limits"] if x["what"] == "import_entries")
+    assert ent["shown"] == 20_000 and ent["total"] <= ent["shown"] + len(data) // 8
+
+
 # --- exports ------------------------------------------------------------------------------------------------------
 
 
