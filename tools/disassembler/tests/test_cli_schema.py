@@ -170,13 +170,13 @@ def test_listing_schema_follows_the_given_model() -> None:
     assert disassemble(data, model=layout(data, schema=1)).model["schema"] == "disassembler/listing@1"
 
 
-def test_a_pe_file_is_not_walked_yet_and_says_why() -> None:
+def test_a_pe_file_the_layout_cannot_read_gives_its_reason() -> None:
     from disassembler import disassemble
 
     pe = b"MZ" + bytes(0x3A) + (0x40).to_bytes(4, "little") + b"PE\0\0" + bytes(20)  # no optional header
     r2 = disassemble(pe)  # a PE is layout@2, so listing@2
     assert r2.model["schema"] == "disassembler/listing@2"
-    assert r2.model["reason"] == "the optional header is cut off by the end of the file"
+    assert (r2.model["format"], r2.model["reason"]) == ("pe", "the optional header is cut off by the end of the file")
     r1 = disassemble(pe, schema=1)
     assert r1.model["schema"] == "disassembler/listing@1"
     assert r1.model["reason"] == "a PE file needs format-inspector/layout@2 (--schema 2)"

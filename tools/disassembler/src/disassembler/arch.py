@@ -1,4 +1,4 @@
-"""Which Capstone decoder an ELF machine maps to. Facts of the header only: machine, class, endianness, flags."""
+"""Which Capstone decoder an ELF or PE machine maps to. Facts of the header only: machine, class, endianness, flags."""
 
 from __future__ import annotations
 
@@ -16,6 +16,13 @@ EM_SPARCV9 = 43
 EM_X86_64 = 62
 EM_AARCH64 = 183
 EF_ARM_BE8 = 0x00800000  # ARM big-endian data, little-endian code
+# [PE §Machine Types]
+IMAGE_FILE_MACHINE_I386 = 0x14C
+IMAGE_FILE_MACHINE_AMD64 = 0x8664
+IMAGE_FILE_MACHINE_ARM64 = 0xAA64
+IMAGE_FILE_MACHINE_ARMNT = 0x1C4  # "ARM Thumb-2 little endian"
+IMAGE_FILE_MACHINE_ARM64EC = 0xA641  # "interoperability between native ARM64 and emulated x64 code"
+IMAGE_FILE_MACHINE_ARM64X = 0xA64E  # "both native ARM64 and ARM64EC code to coexist in the same file"
 
 
 @dataclass(frozen=True)
@@ -57,3 +64,15 @@ def select(machine: int, cls: int, little: bool, flags: int) -> Arch | str:
     if machine == EM_SPARCV9:
         return Arch("sparc", "v9 big", _cs.SPARC, _cs.MODE_V9 | _cs.MODE_BIG, None, True, False)
     return f"machine 0x{machine:x} has no decoder"
+
+
+def select_pe(machine: int) -> Arch | str:
+    """The decoder for a PE image's Machine field [PE §Machine Types], or why there is none. Every machine it walks
+    is little endian."""
+    if machine == IMAGE_FILE_MACHINE_ARM64EC or machine == IMAGE_FILE_MACHINE_ARM64X:
+        return "hybrid ARM64EC/ARM64X images are not walked"  # two instruction sets in one image
+    elf = {IMAGE_FILE_MACHINE_I386: (EM_386, 32), IMAGE_FILE_MACHINE_AMD64: (EM_X86_64, 64),
+           IMAGE_FILE_MACHINE_ARM64: (EM_AARCH64, 64), IMAGE_FILE_MACHINE_ARMNT: (EM_ARM, 32)}.get(machine)  # fmt: skip
+    if elf is None:
+        return f"machine 0x{machine:x} has no decoder"
+    return select(elf[0], elf[1], True, 0)

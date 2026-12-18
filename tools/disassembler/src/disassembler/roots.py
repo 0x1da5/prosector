@@ -1,17 +1,23 @@
-"""Where the walk starts: e_entry, FUNC symbols, init/fini/preinit array pointers and named code sections.
+"""Where the walk starts. ELF (`find`): e_entry, FUNC symbols, init/fini/preinit array pointers and named code
+sections. PE (`find_pe`): the entry point, exports, TLS callbacks, `.pdata` begin addresses and executable sections, as
+Microsoft's "PE Format" states them (https://learn.microsoft.com/en-us/windows/win32/debug/pe-format, cited as
+[PE §<section heading>]) and, for ARM64 / ARMNT `.pdata`, its "ARM64 exception handling" and "ARM exception handling"
+pages (https://learn.microsoft.com/en-us/cpp/build/arm64-exception-handling, .../arm-exception-handling).
 
-Read from the file bytes through the format-inspector layout model's section regions (type, link, entsize, file
-range, address). Pure byte reading with `struct`; every read is bounds-checked, and a hostile table yields
-`errors`, never an exception. A root is a vaddr; the walk maps it to a file offset.
+Read from the file bytes through the format-inspector layout model's regions (ELF sections: type, link, entsize, file
+range, address; PE: data directories, read through the model's mappings). Pure byte reading with `struct`; every
+read is bounds-checked, and a hostile table yields `errors`, never an exception. A root is a vaddr; the walk maps it to a file offset.
 """
 
 from __future__ import annotations
 
 import struct
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 from ._model import hexint
+from .space import Image
 
 STT_FUNC = 2
 MAX_NAME = 256
@@ -36,6 +42,7 @@ class Found:
     symbols_total: int = 0  # declared entries across the symbol tables
     slots_read: int = 0  # init/fini/preinit array slots read (at most 4 x max_roots in all)
     slots_total: int = 0
+    slots_counted: bool = True  # False: reading stopped at the slot cap before the array ended (PE TLS callbacks)
     roots_total: int | None = 0  # roots found; None: reading stopped at the cap, the total was not counted
 
 
@@ -84,17 +91,12 @@ def _name(data: bytes, strtab: tuple[int, int] | None, off: int) -> str | None:
     return data[start : end if stop == -1 else stop].decode("utf-8", "replace") or None
 
 
-def find(data: bytes, model: dict[str, Any], *, arm: bool, max_symbols: int, max_roots: int) -> Found:
-    """Every root the headers name, at most `max_roots` (then `roots_total` is None). `arm`: bit 0 of an address
-    marks Thumb code (and is cleared)."""
-    out = Found()
+def _adder(out: Found, arm: bool, max_roots: int) -> Callable[[int, str, str | None], bool]:
+    """`add(vaddr, kind, name)` puts a root in `out`, at most `max_roots` (then `roots_total` is None); False once the
+    cap is reached (the caller stops reading). `arm`: bit 0 of an address marks Thumb code (and is cleared)."""
     seen: set[Root] = set()
-    cls64 = model.get("class") == "ELF64"
-    end = "<" if model.get("endian") == "little" else ">"
-    word = 8 if cls64 else 4
 
     def add(vaddr: int, kind: str, name: str | None) -> bool:
-        """False once the cap is reached (the caller stops reading)."""
         thumb = arm and bool(vaddr & 1)
         r = Root(vaddr & ~1 if arm else vaddr, kind, name, thumb)
         if r in seen:  # the same symbol in .symtab and .dynsym
@@ -107,6 +109,31 @@ def find(data: bytes, model: dict[str, Any], *, arm: bool, max_symbols: int, max
         if out.roots_total is not None:
             out.roots_total += 1
         return True
+
+    return add
+
+
+def _finish(out: Found, arm: bool) -> Found:
+    out.roots.sort(key=lambda r: (r.vaddr, r.kind, r.name or "", r.thumb))
+    if arm:  # a section start carries no mode bit: it takes the mode of the first other root at its address
+        mode: dict[int, bool] = {}
+        for r in out.roots:
+            if r.kind != "section":
+                mode.setdefault(r.vaddr, r.thumb)
+        out.roots = [replace(r, thumb=mode[r.vaddr]) if r.kind == "section" and r.vaddr in mode else r
+                     for r in out.roots]  # fmt: skip
+    return out
+
+
+def find(data: bytes, model: dict[str, Any], *, arm: bool, max_symbols: int, max_roots: int) -> Found:
+    """Every root the headers name, at most `max_roots` (then `roots_total` is None). `arm`: bit 0 of an address
+    marks Thumb code (and is cleared)."""
+    out = Found()
+    cls64 = model.get("class") == "ELF64"
+    end = "<" if model.get("endian") == "little" else ">"
+    word = 8 if cls64 else 4
+
+    add = _adder(out, arm, max_roots)
 
     entry = hexint(model.get("entry")) or 0
     if entry and model.get("type") != "REL":
@@ -168,12 +195,130 @@ def find(data: bytes, model: dict[str, Any], *, arm: bool, max_symbols: int, max
             a = _addr(s)
             if a is not None and _attr(s, "size"):
                 add(a, "section", cast("str", s.get("name")))
-    out.roots.sort(key=lambda r: (r.vaddr, r.kind, r.name or "", r.thumb))
-    if arm:  # a section start carries no mode bit: it takes the mode of the first other root at its address
-        mode: dict[int, bool] = {}
-        for r in out.roots:
-            if r.kind != "section":
-                mode.setdefault(r.vaddr, r.thumb)
-        out.roots = [replace(r, thumb=mode[r.vaddr]) if r.kind == "section" and r.vaddr in mode else r
-                     for r in out.roots]  # fmt: skip
-    return out
+    return _finish(out, arm)
+
+
+# [PE §The .pdata Section]: x64 entries are 12 bytes (Begin Address, End Address, Unwind Information), each an RVA;
+# ARM64 / ARMNT entries are 8 bytes whose first word is the Function Start RVA ("ARM64 exception handling" / "ARM
+# exception handling", .pdata records)
+PDATA_ENTRY = {0x8664: 12, 0xAA64: 8, 0x1C4: 8}
+TLS_CHUNK = 4096  # callback slots a read
+
+
+def _regions(model: dict[str, Any]) -> list[dict[str, Any]]:
+    regs = model.get("regions")
+    items = cast("list[Any]", regs) if isinstance(regs, list) else []
+    return [cast("dict[str, Any]", r) for r in items if isinstance(r, dict)]
+
+
+def find_pe(data: bytes, model: dict[str, Any], *, arm: bool, max_symbols: int, max_roots: int) -> Found:
+    """Every root a PE image's headers and tables name, at most `max_roots` (then `roots_total` is None). `arm`
+    (ARMNT): bit 0 of an address marks Thumb code (and is cleared), as for ELF ARM."""
+    out = Found()
+    add = _adder(out, arm, max_roots)
+    pe = model.get("pe")
+    base = (hexint(cast("dict[str, Any]", pe).get("image_base")) or 0) if isinstance(pe, dict) else 0
+    word = 8 if model.get("class") == "PE32+" else 4
+    machine = hexint(model.get("machine")) or 0
+    regs = _regions(model)
+    dirs = {r.get("id"): r for r in regs if r.get("kind") == "data_dir"}
+    image = Image(model)
+
+    # [PE §Optional Header Standard Fields (Image Only)]: AddressOfEntryPoint, relative to the image base; "When no
+    # entry point is present, this field must be zero" (the model's entry is ImageBase + it, or 0)
+    entry = hexint(model.get("entry")) or 0
+    stop = bool(entry) and not add(entry, "entry", None)
+
+    # [PE §Export Address Table]: an export RVA is "the address of the exported symbol when loaded into memory,
+    # relative to the image base"; a forwarder RVA names a symbol in another DLL, not code in this image. An RVA of 0
+    # is the image base itself (the MS-DOS header), as ELF's symbol value 0: not a root.
+    exports = model.get("exports")
+    for e in cast("list[Any]", exports) if isinstance(exports, list) and not stop else []:
+        d = cast("dict[str, Any]", e) if isinstance(e, dict) else {}
+        rva = hexint(d.get("rva")) or 0
+        if d.get("forwarder") is not None or not rva:
+            continue
+        name = d.get("name")
+        # [PE §Export Ordinal Table]: an export without a name is known by its (biased) ordinal
+        label = name if isinstance(name, str) and name else f"#{d.get('ordinal')}"
+        if not add(base + rva, "export", label):
+            stop = True
+            break
+
+    # [PE §The TLS Directory]: Address of Callbacks, at offset 12 (PE32) / 24 (PE32+), 4 / 8 bytes, "the pointer to an
+    # array of TLS callback functions" (a VA); [PE §TLS Callback Functions]: "A null pointer terminates the array"
+    tls = dirs.get("dir:tls")
+    at = _addr(tls) if tls is not None and not stop else None
+    if at is not None:
+        b = image.read(data, at, 4 * word)
+        if len(b) < 4 * word:
+            out.errors.append(f"dir:tls: the directory's first {4 * word} bytes have no bytes in the image")
+        elif cb := int.from_bytes(b[3 * word :], "little"):
+            room = 4 * max_roots  # slots read at most, as ELF's init arrays
+            k, done = 0, False
+            while not done:
+                want = min(room - k + 1, TLS_CHUNK)  # one slot past the cap: a null there is no cut
+                chunk = image.read(data, cb + k * word, want * word)
+                n = len(chunk) // word
+                for j in range(n):
+                    v = int.from_bytes(chunk[j * word : (j + 1) * word], "little")
+                    if v == 0:
+                        done = True
+                        break
+                    if k == room:
+                        done, out.slots_counted = True, False
+                        break
+                    k += 1
+                    if not add(v, "tls", None):  # unnamed: the same callback twice is one root
+                        done = stop = True
+                        break
+                else:
+                    if n < want:
+                        out.errors.append(
+                            f"dir:tls: Address of Callbacks 0x{cb:x}: no byte in the image there" if k == 0 and n == 0
+                            else "dir:tls: the TLS callback array has no null pointer before its bytes end"
+                        )  # fmt: skip
+                        done = True
+            out.slots_read += k
+            out.slots_total += k
+
+    # [PE §The .pdata Section]: "an array of function table entries"; the begin address of each starts code
+    exc = dirs.get("dir:exception")
+    at = _addr(exc) if exc is not None and not stop else None
+    if exc is not None and at is not None:
+        ent = PDATA_ENTRY.get(machine)
+        if ent is None:
+            # the spec's formats are for MIPS, Windows CE (ARM, PowerPC, SH3, SH4), x64 and Itanium
+            out.errors.append(f"dir:exception: the spec gives no rule for .pdata entries on machine 0x{machine:x}; "
+                              "not read")  # fmt: skip
+        else:
+            count = _attr(exc, "size") // ent
+            n = min(count, max_symbols)
+            b = image.read(data, at, n * ent)
+            got = len(b) // ent
+            if got < n:
+                out.errors.append(f"dir:exception: {got} of {count} .pdata entries have bytes in the image")
+            out.symbols_total += count
+            out.symbols_read += got
+            for k in range(got):
+                # x64: Begin Address, "the RVA of the corresponding function"; ARM64: "Function Start RVA ... the
+                # start of the function or function fragment. For a link record, it's the start of the jump island";
+                # ARMNT: "If the function contains thumb code, the low bit of this address must be set"
+                (begin,) = struct.unpack_from("<I", b, k * ent)
+                if begin and not add(base + begin, "exception", None):
+                    stop = True
+                    break
+
+    # [PE §Section Flags]: IMAGE_SCN_MEM_EXECUTE, "The section can be executed as code" (the model's perms end in X)
+    for r in regs if not stop else []:
+        rid = r.get("id")
+        if r.get("kind") != "segment" or not isinstance(rid, str) or not rid.startswith("sec:"):
+            continue
+        a = _addr(r)
+        m = r.get("mem")
+        size = hexint(cast("dict[str, Any]", m).get("size")) if isinstance(m, dict) else None
+        name = r.get("name")
+        if (r.get("perms") or "").endswith("X") and a is not None and size:
+            if not add(a, "section", name if isinstance(name, str) else rid):
+                break
+    return _finish(out, arm)

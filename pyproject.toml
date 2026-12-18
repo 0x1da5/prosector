@@ -45,8 +45,13 @@ testpaths = ["tests", "tools/format-inspector/tests", "tools/disassembler/tests"
 [tool.pyright]
 strict = ["src", "tools/format-inspector/src", "tools/disassembler/src", "tools/content-reader/src"]
 include = ["src", "tests", "tools/format-inspector/src", "tools/format-inspector/tests", "tools/disassembler/src", "tools/disassembler/tests", "tools/content-reader/src", "tools/content-reader/tests"]
-# tests/ builds its ELFs with the disassembler's test helper (tests/conftest.py puts it on the path)
-executionEnvironments = [{ root = "tests", extraPaths = ["tools/disassembler/tests"] }, { root = "." }]
+# tests/ builds its ELFs with the disassembler's test helper, and the disassembler's tests their PEs with
+# format-inspector's (each conftest.py puts it on the path)
+executionEnvironments = [
+  { root = "tests", extraPaths = ["tools/disassembler/tests"] },
+  { root = "tools/disassembler/tests", extraPaths = ["tools/format-inspector/tests"] },
+  { root = "." },
+]
 
 [tool.ruff]
 line-length = 120
