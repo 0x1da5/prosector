@@ -91,14 +91,15 @@ def _name(data: bytes, strtab: tuple[int, int] | None, off: int) -> str | None:
     return data[start : end if stop == -1 else stop].decode("utf-8", "replace") or None
 
 
-def _adder(out: Found, arm: bool, max_roots: int) -> Callable[[int, str, str | None], bool]:
+def _adder(out: Found, arm: bool, max_roots: int, thumb_only: bool = False) -> Callable[[int, str, str | None], bool]:
     """`add(vaddr, kind, name)` puts a root in `out`, at most `max_roots` (then `roots_total` is None); False once the
-    cap is reached (the caller stops reading). `arm`: bit 0 of an address marks Thumb code (and is cleared)."""
+    cap is reached (the caller stops reading). `arm`: bit 0 of an address marks Thumb code (and is cleared);
+    `thumb_only`: every root is Thumb code, whatever its bit 0."""
     seen: set[Root] = set()
 
     def add(vaddr: int, kind: str, name: str | None) -> bool:
-        thumb = arm and bool(vaddr & 1)
-        r = Root(vaddr & ~1 if arm else vaddr, kind, name, thumb)
+        thumb = thumb_only or (arm and bool(vaddr & 1))
+        r = Root(vaddr & ~1 if arm or thumb_only else vaddr, kind, name, thumb)
         if r in seen:  # the same symbol in .symtab and .dynsym
             return True
         if len(out.roots) >= max_roots:
@@ -213,9 +214,10 @@ def _regions(model: dict[str, Any]) -> list[dict[str, Any]]:
 
 def find_pe(data: bytes, model: dict[str, Any], *, arm: bool, max_symbols: int, max_roots: int) -> Found:
     """Every root a PE image's headers and tables name, at most `max_roots` (then `roots_total` is None). `arm`
-    (ARMNT): bit 0 of an address marks Thumb code (and is cleared), as for ELF ARM."""
+    (ARMNT): every root is Thumb code and bit 0 of its address is cleared."""
     out = Found()
-    add = _adder(out, arm, max_roots)
+    # [PE §Machine Types]: IMAGE_FILE_MACHINE_ARMNT is "ARM Thumb-2 little endian", the one ARM machine walked
+    add = _adder(out, arm, max_roots, thumb_only=arm)
     pe = model.get("pe")
     base = (hexint(cast("dict[str, Any]", pe).get("image_base")) or 0) if isinstance(pe, dict) else 0
     word = 8 if model.get("class") == "PE32+" else 4
@@ -224,10 +226,12 @@ def find_pe(data: bytes, model: dict[str, Any], *, arm: bool, max_symbols: int, 
     dirs = {r.get("id"): r for r in regs if r.get("kind") == "data_dir"}
     image = Image(model)
 
-    # [PE §Optional Header Standard Fields (Image Only)]: AddressOfEntryPoint, relative to the image base; "When no
-    # entry point is present, this field must be zero" (the model's entry is ImageBase + it, or 0)
+    # [PE §Optional Header Standard Fields (Image Only)]: AddressOfEntryPoint, relative to the image base; "For program
+    # images, this is the starting address" (0 too: ImageBase); "An entry point is optional for DLLs. When no entry
+    # point is present, this field must be zero" (the model's entry is then 0)
     entry = hexint(model.get("entry")) or 0
-    stop = bool(entry) and not add(entry, "entry", None)
+    dll = bool(cast("dict[str, Any]", pe).get("dll")) if isinstance(pe, dict) else False
+    stop = (bool(entry) or not dll) and not add(entry, "entry", None)
 
     # [PE §Export Address Table]: an export RVA is "the address of the exported symbol when loaded into memory,
     # relative to the image base"; a forwarder RVA names a symbol in another DLL, not code in this image. An RVA of 0

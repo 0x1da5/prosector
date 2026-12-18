@@ -734,10 +734,13 @@ def _pe_layout(data: bytes) -> dict[str, Any]:
     regions.sort(key=_sort_key)
 
     entry = h.address_of_entry_point
+    dll = bool(h.characteristics & IMAGE_FILE_DLL)
     entry_region: str | None = None
-    if (
-        entry
-    ):  # [PE §Optional Header Standard Fields (Image Only)]: "When no entry point is present, this field must be zero."
+    # [PE §Optional Header Standard Fields (Image Only)]: AddressOfEntryPoint is relative to the image base; "For
+    # program images, this is the starting address" (0 too: ImageBase); "An entry point is optional for DLLs. When no
+    # entry point is present, this field must be zero."
+    has_entry = bool(entry) or not dll
+    if has_entry:
         hit = pe.section_of(h, entry)
         entry_region = f"sec:{hit.index}" if hit else "headers" if entry < soh else None
         if base + entry >= space:
@@ -757,7 +760,7 @@ def _pe_layout(data: bytes) -> dict[str, Any]:
         "type": "DLL" if h.characteristics & IMAGE_FILE_DLL else "EXE",
         "machine": _hex(h.machine),
         "machine_name": _PE_MACHINES.get(h.machine) or _hex(h.machine),
-        "entry": _hex(base + entry if entry else 0),
+        "entry": _hex(base + entry if has_entry else 0),
         "entry_region": entry_region,
         "page_size": pe.PAGE_SIZE,
         "file_size": fsize,

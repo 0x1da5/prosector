@@ -12,6 +12,8 @@ from pegen import DATA, RDATA, SCN_X, TEXT, build, export_blob
 from test_cli_schema import SCHEMA_FILE_2, _check
 
 from disassembler import Caps, disassemble
+from disassembler import roots as rt
+from format_inspector import layout
 
 BASE64 = 0x140000000
 BASE32 = 0x400000
@@ -106,6 +108,16 @@ def test_export_without_a_name_is_named_by_ordinal_and_rva_0_is_not_a_root() -> 
     t = BASE64 + TEXT_RVA
     assert {x for x in roots(m) if x[1] == "export"} == {(hex(t + 0x10), "export", "f1"),
                                                           (hex(t + 0x40), "export", "#7")}  # fmt: skip
+
+
+def test_a_program_image_with_entry_0_has_its_entry_root_at_the_image_base() -> None:
+    """[PE §Optional Header Standard Fields (Image Only)]: "For program images, this is the starting address" (relative
+    to the image base): an EXE with 0 starts at ImageBase, in the headers, which are not executable."""
+    m = disassemble(x64_pe(entry=0, characteristics=0x22)).model
+    assert "1 roots point outside the executable mapped bytes (not walked)" in m["errors"]  # the root at ImageBase
+    data = x64_pe(entry=0, characteristics=0x22)
+    found = rt.find_pe(data, layout(data), arm=False, max_symbols=10, max_roots=10)
+    assert rt.Root(BASE64, "entry") in found.roots
 
 
 def test_a_dll_with_entry_0_has_no_entry_root() -> None:
@@ -205,12 +217,30 @@ def test_armnt_thumb_bit_entry_and_pdata() -> None:
     r = disassemble(data)
     m = r.model
     valid2(m)
-    assert (m["arch"], m["mode"]) == ("arm", "arm little")
+    assert (m["arch"], m["mode"]) == ("arm", "thumb little")
     t = BASE32 + TEXT_RVA
     got = {(x["vaddr"], x["kind"], x.get("mode")) for x in m["roots"]}
     assert {(hex(t), "entry", "thumb"), (hex(t + 0x10), "exception", "thumb"), (hex(t), "section", "thumb")} == got
     lines = {int(ln.split("\t")[1], 16): ln.split("\t")[4] for ln in r.tsv.decode().splitlines()}
     assert lines == {t: "bx", t + 0x10: "nop", t + 0x12: "bx"}
+
+
+def test_armnt_every_root_is_thumb() -> None:
+    """[PE §Machine Types]: IMAGE_FILE_MACHINE_ARMNT is "ARM Thumb-2 little endian": an entry at an even address and
+    a section with no other root are Thumb code too."""
+    text = _thumb([0xBF00, 0x4770]) + b"\0" * 0xC  # nop; bx lr
+    data = build(plus=False, machine=0x1C4, sections=[{"name": b".text", "data": text, "chars": TEXT},
+                                                      {"name": b".t2", "data": text, "chars": TEXT}],
+                 entry=TEXT_RVA)  # fmt: skip
+    r = disassemble(data)
+    m = r.model
+    t = BASE32 + TEXT_RVA
+    assert {(x["vaddr"], x["kind"], x.get("mode")) for x in m["roots"]} == {
+        (hex(t), "entry", "thumb"), (hex(t), "section", "thumb"), (hex(t + 0x1000), "section", "thumb"),
+    }  # fmt: skip
+    lines = {int(ln.split("\t")[1], 16): ln.split("\t")[4] for ln in r.tsv.decode().splitlines()}
+    assert lines == {t: "nop", t + 2: "bx", t + 0x1000: "nop", t + 0x1002: "bx"}
+    assert all(b.get("mode") == "thumb" for b in m["blocks"])
 
 
 def test_arm64_pdata_begin_rvas_including_a_link_record() -> None:

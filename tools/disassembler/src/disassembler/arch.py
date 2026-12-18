@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import _cs
 
@@ -75,4 +75,7 @@ def select_pe(machine: int) -> Arch | str:
            IMAGE_FILE_MACHINE_ARM64: (EM_AARCH64, 64), IMAGE_FILE_MACHINE_ARMNT: (EM_ARM, 32)}.get(machine)  # fmt: skip
     if elf is None:
         return f"machine 0x{machine:x} has no decoder"
-    return select(elf[0], elf[1], True, 0)
+    arch = select(elf[0], elf[1], True, 0)
+    if machine == IMAGE_FILE_MACHINE_ARMNT and isinstance(arch, Arch):
+        return replace(arch, mode="thumb little")  # "ARM Thumb-2 little endian": every root is Thumb (roots.find_pe)
+    return arch

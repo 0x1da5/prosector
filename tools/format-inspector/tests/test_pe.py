@@ -92,6 +92,15 @@ def test_minimal_pe32_dll() -> None:
     assert by_id(m)["pe_header"]["file"]["size"] == 4 + 20 + 96 + 128
 
 
+def test_a_program_image_with_entry_0_starts_at_the_image_base() -> None:
+    """[PE §Optional Header Standard Fields (Image Only)]: AddressOfEntryPoint is "relative to the image base ... For
+    program images, this is the starting address"; only "An entry point is optional for DLLs"."""
+    m = valid(layout(pegen.build(entry=0)))  # an EXE (no IMAGE_FILE_DLL)
+    assert (m["type"], m["entry"], m["entry_region"]) == ("EXE", "0x140000000", "headers")
+    m = valid(layout(pegen.build(entry=0, characteristics=0x2022)))  # a DLL: no entry point
+    assert (m["type"], m["entry"], m["entry_region"]) == ("DLL", "0x0", None)
+
+
 def test_machine_names() -> None:
     """[PE §Machine Types]: i386 0x14c, AMD64 0x8664, ARM64 0xaa64, ARMNT 0x1c4, ARM64EC 0xa641, ARM64X 0xa64e."""
     for mach, name in (
