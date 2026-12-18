@@ -9,6 +9,9 @@ and the viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 - PE support. format-inspector reads a PE file into `format-inspector/layout@2` and the disassembler walks it into
   `disassembler/listing@2` (sections, imports, exports, entry point, TLS callbacks, `.pdata`); the rules follow
   Microsoft's "PE Format" specification. The report page shows a PE file's sections, imports and exports.
+- PE caps in `limits[]`: 512 import DLLs, 20,000 import entries, 20,000 exports, and 3 Mi characters of import, DLL and
+  export names and forwarders in all (`table_text`), so a file whose name pointers share one long string cannot grow the
+  model or the page without bound.
 - `--schema {1,2}` on `inspect` and `disasm`. Default: ELF `@1`, PE `@2`; `@2` of an ELF equals its `@1` except the
   schema id; `--schema 1` on a PE file gives an empty `@1` model with an error saying `@2` is needed.
 - The site gets a PE demo report (`demo.exe`, built with mingw-w64 when present), and CI builds and inspects it.

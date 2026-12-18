@@ -219,8 +219,9 @@ def test_counting_past_the_cap_is_bounded_by_the_file_size() -> None:
     assert has(m, "import directory", "count stopped") and has(m, "delay-load directory", "count stopped")
     # rows 1-511 point their lookup tables at 0x01010101, inside the same aliased bytes: the entry count stops too
     # (its error comes after the 200 kept, so the bound is checked on the total)
-    ent = next(x for x in m["limits"] if x["what"] == "import_entries")
-    assert ent["shown"] == 20_000 and ent["total"] <= ent["shown"] + len(data) // 8
+    # (the aliased names are 256 characters each, so the text budget may cut before the 20,000 entries)
+    ent = next(x for x in m["limits"] if x["what"] in ("import_entries", "table_text"))
+    assert 0 < ent["shown"] <= 20_000 and ent["total"] <= ent["shown"] + len(data) // 8
 
 
 # --- exports ------------------------------------------------------------------------------------------------------
@@ -291,3 +292,21 @@ def test_hostile_everything_still_valid() -> None:
                        dirs={IMPORT: (VA, 40), EXPORT: (VA, 40), DELAY: (VA, 40)})  # fmt: skip
     for n in range(0x200, 0x300, 7):
         valid(layout(data[:n]))
+
+
+def test_table_text_is_bounded_in_all() -> None:
+    """Hostile (constraints): one long string that every name pointer and forwarder points at must not multiply into a
+    huge model; names, DLL names and forwarders share a budget of 3 Mi characters, the rows kept a true prefix and the
+    cut in `limits`. [PE §Export Name Pointer Table], [PE §Export Address Table]: the pointers may point anywhere."""
+    for forward in (False, True):
+        m = with_table(pegen.shared_name_exports(VA, 20_000, b"\x01" * 300, forward), EXPORT)
+        ex = m["exports"]
+        text = sum(len(e["name"] or "") + len(e["forwarder"] or "") for e in ex)
+        assert 0 < len(ex) < 20_000 and 3 * 1024 * 1024 - 600 <= text <= 3 * 1024 * 1024
+        assert {"what": "table_text", "shown": len(ex), "total": 20_000} in m["limits"]
+        assert [e["ordinal"] for e in ex] == list(range(1, len(ex) + 1))
+    dlls: list[tuple[bytes, list[pegen.Imp]]] = [(b"d%d" % i, [b"f" * 300] * 40) for i in range(512)]
+    m = with_table(pegen.import_blob(VA, dlls), IMPORT)
+    text = sum(len(i["dll"]) + sum(len(e["name"] or "") for e in i["entries"]) for i in m["imports"])
+    assert text <= 3 * 1024 * 1024 and len(m["imports"]) < 512
+    assert any(x["what"] == "table_text" for x in m["limits"])

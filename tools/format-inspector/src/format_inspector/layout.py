@@ -746,11 +746,12 @@ def _pe_layout(data: bytes) -> dict[str, Any]:
         if base + entry >= space:
             errs.add(f"entry: memory range passes the end of the {64 if h.plus else 32}-bit address space")
     # [PE §The .idata Section], [PE §Delay-Load Import Tables (Image Only)], [PE §The .edata Section (Image Only)]
+    budget = pe.Budget()  # one budget of table text for both tables
     imports = [{"dll": i.dll, "kind": i.kind, "iat": None if i.iat is None else _hex(base + i.iat),
                 "entries": [{"name": n, "ordinal": o, "hint": t} for n, o, t in i.entries]}
-               for i in pe.imports(data, h, errs.add, limits)]  # fmt: skip
+               for i in pe.imports(data, h, errs.add, limits, budget)]  # fmt: skip
     exports = [{"ordinal": e.ordinal, "name": e.name, "rva": _hex(e.rva), "forwarder": e.forwarder}
-               for e in pe.exports(data, h, errs.add, limits)]  # fmt: skip
+               for e in pe.exports(data, h, errs.add, limits, budget)]  # fmt: skip
     return {
         "schema": SCHEMA_2,
         "parser": {"name": "format-inspector", "version": __version__},

@@ -219,3 +219,13 @@ def export_blob(va: int, base: int, eat: list[int | bytes], names: list[tuple[by
     out += struct.pack(f"<{n}I", *eat_words) + struct.pack(f"<{m}I", *name_rvas)
     out += struct.pack(f"<{m}H", *(i for _, i in names))
     return out + bytes(strings)
+
+
+def shared_name_exports(va: int, n: int, name: bytes, forward: bool = False) -> bytes:
+    """Section data at RVA `va`: an export table of `n` rows whose name pointers (and, with `forward`, address entries) all point at one string."""
+    eat_at, npt_at = 40, 40 + 4 * n
+    ot_at = npt_at + 4 * n
+    s_at = va + ot_at + 2 * n
+    head = struct.pack("<IIHHIIIIIII", 0, 0, 0, 0, 0, 1, n, n, va + eat_at, va + npt_at, va + ot_at)
+    eat = struct.pack(f"<{n}I", *([s_at] * n)) if forward else struct.pack(f"<{n}I", *([0x1100] * n))
+    return head + eat + struct.pack(f"<{n}I", *([s_at] * n)) + struct.pack(f"<{n}H", *range(n)) + name + b"\0"

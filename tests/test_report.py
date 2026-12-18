@@ -232,3 +232,13 @@ def test_the_page_of_a_pe_with_twenty_thousand_exports_stays_bounded() -> None:
     p = rep.report(data, "big.dll")
     assert time.monotonic() - t < 20 and len(p.encode()) < 20 << 20
     assert len(_json_el(p, "layout")["exports"]) == 20_000
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_the_page_of_a_pe_with_long_shared_names_stays_bounded() -> None:
+    """One 300-byte string behind 20,000 name pointers and forwarders: the table text is budgeted (3 Mi characters; a control character is 6 bytes of JSON)."""
+    exp = pegen.shared_name_exports(0x1000, 20_000, b"\x01" * 300, forward=True)
+    data = pegen.build(sections=[{"name": b".edata", "data": exp, "chars": pegen.RDATA}], dirs={0: (0x1000, len(exp))})
+    p = rep.report(data, "big.dll")
+    assert len(p.encode()) < 20 << 20
+    assert any(x["what"] == "table_text" for x in _json_el(p, "layout")["limits"])

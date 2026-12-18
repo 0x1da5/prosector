@@ -24,6 +24,8 @@ DIRECTORY_NAMES = (
 )  # fmt: skip  # [PE §Optional Header Data Directories (Image Only)], in table order
 EXPORT, IMPORT, CERTIFICATE, DELAY_IMPORT = 0, 1, 4, 13
 MAX_DLLS, MAX_IMPORT_ENTRIES, MAX_EXPORTS = 512, 20_000, 20_000  # caps, each recorded in `limits`
+MAX_TABLE_TEXT = 3 * 1024 * 1024  # characters of names and forwarders in all; the cut is in `limits`. A control character
+# is 6 bytes of JSON, so the page of the worst file stays under 20 MiB
 
 # PE32 / PE32+ field offsets inside the optional header [PE §Optional Header Standard Fields (Image Only)],
 # [PE §Optional Header Windows-Specific Fields (Image Only)]
@@ -285,6 +287,23 @@ def _string(data: bytes, h: PeHeaders, rva: int, what: str, note: Note, end: int
     return b[:stop].decode("ascii", "replace")
 
 
+class Budget:
+    """The characters of table text still to be shown. [PE §Hint/Name Table], [PE §Export Name Pointer Table]: any
+    number of pointers may name one string, so each row costs its text even when the bytes are shared."""
+
+    def __init__(self, left: int = MAX_TABLE_TEXT) -> None:
+        self.left = left
+
+    def take(self, *texts: str | None) -> bool:
+        """Spend the length of `texts`; False, spending nothing, when they do not fit."""
+        n = sum(len(t) for t in texts if t)
+        if n > self.left:
+            self.left = 0
+            return False
+        self.left -= n
+        return True
+
+
 @dataclass(frozen=True)
 class Import:
     dll: str
@@ -431,9 +450,11 @@ def _count_words(data: bytes, h: PeHeaders, starts: list[int], w: int, note: Not
     return out
 
 
-def imports(data: bytes, h: PeHeaders, note: Note, limits: Limits) -> list[Import]:
+def imports(data: bytes, h: PeHeaders, note: Note, limits: Limits, budget: Budget | None = None) -> list[Import]:
     """The import tables by DLL [PE §The .idata Section] and the delay-load ones [PE §Delay-Load Import Tables (Image
-    Only)]. Caps: MAX_DLLS DLLs and MAX_IMPORT_ENTRIES entries in all, each recorded in `limits` with its total."""
+    Only)]. Caps: MAX_DLLS DLLs and MAX_IMPORT_ENTRIES entries in all, each recorded in `limits` with its total; and the
+    `budget` of text, past which no row is added (`table_text`, with the entries counted on)."""
+    budget = budget or Budget()
     descs, n_dlls = _descriptors(data, h, note)
     if n_dlls > len(descs):
         limits.append({"what": "import_dlls", "shown": len(descs), "total": n_dlls})
@@ -441,14 +462,17 @@ def imports(data: bytes, h: PeHeaders, note: Note, limits: Limits) -> list[Impor
     out: list[Import] = []
     shown = 0
     rest: list[int] = []  # where counting goes on past the cap
+    spent = False  # the text budget ran out: no row from here on
     for d in descs:
         dll = "" if d.name is None else _string(data, h, d.name, f"{d.what}: Name", note) or ""
         if d.name is None and d.kind == "import":
             note(f"{d.what}: Name RVA is 0")
+        fits = not spent and budget.take(dll)
+        spent = not fits
         entries: list[tuple[str | None, int | None, int | None]] = []
         r = d.lookup
         while r is not None:
-            if shown == MAX_IMPORT_ENTRIES:
+            if shown == MAX_IMPORT_ENTRIES or spent:
                 rest.append(r)
                 break
             b = read(data, h, r, w)
@@ -470,19 +494,27 @@ def imports(data: bytes, h: PeHeaders, note: Note, limits: Limits) -> list[Impor
                     note(f"{what}: Hint/Name RVA 0x{x:x} has no byte in the image")
                     entries.append((None, None, None))
                 else:
-                    entries.append((_string(data, h, x + 2, what, note), None, int.from_bytes(hint, "little")))
+                    name = _string(data, h, x + 2, what, note)
+                    if not budget.take(name):
+                        spent = True
+                        rest.append(r)
+                        break
+                    entries.append((name, None, int.from_bytes(hint, "little")))
             shown += 1
             r += w
-        out.append(Import(dll, d.kind, d.iat, tuple(entries)))
+        if fits:
+            out.append(Import(dll, d.kind, d.iat, tuple(entries)))
     if rest:
         counts = _count_words(data, h, rest, w, note)
-        limits.append({"what": "import_entries", "shown": shown, "total": shown + sum(counts[x] for x in rest)})
+        what = "table_text" if spent else "import_entries"
+        limits.append({"what": what, "shown": shown, "total": shown + sum(counts[x] for x in rest)})
     return out
 
 
-def exports(data: bytes, h: PeHeaders, note: Note, limits: Limits) -> list[Export]:
+def exports(data: bytes, h: PeHeaders, note: Note, limits: Limits, budget: Budget | None = None) -> list[Export]:
     """The export table by ordinal [PE §The .edata Section (Image Only)]: one row an address table entry, one more
-    for each further name it has. Cap: MAX_EXPORTS rows, recorded in `limits` with the total."""
+    for each further name it has. Caps: MAX_EXPORTS rows, recorded in `limits` with the total, and the `budget` of text (`table_text`)."""
+    budget = budget or Budget()
     dirs = dict(enumerate(h.directories))
     lo, size = dirs.get(EXPORT, (0, 0))
     if not lo:
@@ -534,6 +566,9 @@ def exports(data: bytes, h: PeHeaders, note: Note, limits: Limits) -> list[Expor
         for name in names.get(i) or [None]:
             if len(out) == MAX_EXPORTS:
                 limits.append({"what": "exports", "shown": len(out), "total": total})
+                return out
+            if not budget.take(name, fwd):
+                limits.append({"what": "table_text", "shown": len(out), "total": total})
                 return out
             out.append(Export(base + i, name, v, fwd))
     if total > len(out) and n_eat > MAX_EXPORTS:
