@@ -72,7 +72,7 @@ export async function openHost(page: Page, model: unknown, marks: unknown[] = []
 }
 
 /** One view (host.tsx `mountView`) over its fixture source, inside the test host. */
-export async function openView(page: Page, name: 'hex' | 'strings' | 'hashes' | 'region' | 'hostile'): Promise<string[]> {
+export async function openView(page: Page, name: 'hex' | 'strings' | 'hashes' | 'region' | 'hostile' | 'pe' | 'pe-dense' | 'pe-hostile'): Promise<string[]> {
   const errors = await hostPage(page)
   await page.evaluate((n) => {
     const w = window as unknown as { prosectorHost: { mountView: (el: Element, n: string) => void } }

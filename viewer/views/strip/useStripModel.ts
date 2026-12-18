@@ -4,7 +4,7 @@
 import { useMemo } from 'react'
 import type { BlockSummary, HexSource, MarkStyle, StripMark, StripModel } from '../../kit'
 import type { StripRegion } from '../../kit/geometry'
-import type { LayoutModel } from '../../model'
+import type { AnyLayoutModel } from '../../model'
 import { hex as big, toHex } from '../../scale'
 import { fmtCount } from '../format'
 
@@ -18,20 +18,21 @@ export const MARK_STYLES: Record<MarkKind, MarkStyle> = {
 }
 
 /** Sections and segments with bytes in the file. */
-export function regionsOf(layout: LayoutModel | null | undefined): StripRegion[] {
+export function regionsOf(layout: AnyLayoutModel | null | undefined): StripRegion[] {
   const out: StripRegion[] = []
   for (const r of layout?.regions ?? []) {
     if (!r.file?.size) continue
     const { offset: off, size } = r.file
     const name = r.name || r.kind
     if (r.kind === 'section') out.push({ off, size, name, kind: 'section' })
-    else if (r.kind === 'segment') out.push({ off, size, name: `${name} ${r.id.replace('phdr:', '#')}`.trim(), kind: 'segment' })
+    // an ELF segment by its type and program header index ("LOAD #0"); a PE section by its name
+    else if (r.kind === 'segment') out.push({ off, size, name: r.id.startsWith('phdr:') ? `${name} ${r.id.replace('phdr:', '#')}` : name, kind: 'segment' })
   }
   return out
 }
 
 /** The entry point's file offset: its address through the mapping that holds it (both facts); null when none does. */
-export function entryOffset(layout: LayoutModel | null | undefined): number | null {
+export function entryOffset(layout: AnyLayoutModel | null | undefined): number | null {
   const va = big(layout?.entry)
   if (va === null) return null
   for (const m of layout?.mappings ?? []) {
@@ -53,7 +54,7 @@ export interface StripInputs {
   size: number
   /** the bytes, for the readout's peek; none: no peek */
   source?: HexSource | null
-  layout?: LayoutModel | null
+  layout?: AnyLayoutModel | null
   /** a block summary (none in this version: the strip has no minimap painting) */
   blocks?: BlockSummary | null
   pick?: { at?: number; len?: number }

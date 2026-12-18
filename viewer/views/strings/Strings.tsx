@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FileStrip, Hl, InertText, NO_SEARCH, Pager, SearchBar, type Range, type SearchSpec, type StripMark, type TickBins, type Zoom } from '../../kit'
 import type { StringEncoding, StringItem, StringsData } from '../../content'
-import type { LayoutModel } from '../../model'
+import type { AnyLayoutModel } from '../../model'
 import { regionName, toHex } from '../../scale'
 import { fmtCount, plural } from '../format'
 import { useStripModel } from '../strip/useStripModel'
@@ -17,7 +17,7 @@ import '../views.css'
 
 export interface StringsProps {
   data: StringsData
-  layout?: LayoutModel
+  layout?: AnyLayoutModel
   /** open at the first string at or after this offset; a later value moves the list there */
   at?: number
   /** told the offset of the first string in view as the reader scrolls (and the place a strip click asks for) */

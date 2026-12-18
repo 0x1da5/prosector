@@ -3,13 +3,13 @@
  * row (or its name button, from the keyboard) selects it; a click on the selected row clears the selection. */
 import { useState } from 'react'
 import { InertText, Pager } from '../../kit'
-import type { LayoutModel } from '../../model'
+import type { AnyLayoutModel } from '../../model'
 import { fmtSize, hex as big, regionName, toHex } from '../../scale'
 import '../../inspector.css'
 import '../views.css'
 
 export interface RegionsTableProps {
-  model: LayoutModel
+  model: AnyLayoutModel
   selected: string | null
   onSelect: (id: string | null) => void
 }

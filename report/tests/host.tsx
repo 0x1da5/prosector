@@ -6,7 +6,8 @@ import { LayoutMap, type LayoutKeyInfo } from '../../viewer/LayoutMap'
 import type { Highlight, LayoutModel } from '../../viewer/model'
 import { exampleModel } from '../../viewer/example'
 import { hostileModel } from '../../viewer/hostileModel'
-import { HashesCard, HexExplorer, RegionDetail, RegionsTable, Strings } from '../../viewer/views'
+import { HashesCard, HexExplorer, ImportsExports, RegionDetail, RegionsTable, Strings } from '../../viewer/views'
+import { peModel } from '../../viewer/tests/peModel'
 import '../../viewer/inspector.css'
 import { fixtureBytes, fixtureHashes, fixtureStrings, HEX_SIZE, memorySource } from './fixtures'
 
@@ -30,13 +31,29 @@ export function mount(el: Element, model: LayoutModel, marks: Highlight[] = []):
 }
 
 // The views over fixture sources (fixtures.ts): one per page, with the host's place and selection kept in state.
-export type ViewName = 'hex' | 'strings' | 'hashes' | 'region' | 'hostile'
+export type ViewName = 'hex' | 'strings' | 'hashes' | 'region' | 'hostile' | 'pe' | 'pe-dense' | 'pe-hostile'
 const SOURCE = memorySource(fixtureBytes())
 // the crafted-header layout (thousands of regions), one section renamed with a direction override
 const HOSTILE = hostileModel() as unknown as LayoutModel
 HOSTILE.regions[3] = { ...HOSTILE.regions[3], name: '.te\u202ext<b>' }
 const HOSTILE_STRINGS = { ...fixtureStrings(), file_size: HOSTILE.file_size, strings: [{ offset: HOSTILE.regions[3].file!.offset, encoding: 'ascii' as const, chars: 4, bytes: 4, value: 'abcd' }] }
 const STRINGS = fixtureStrings()
+// layout@2 models of a PE file (viewer/tests/peModel.ts): small, dense (3,000 sections, 20,000 exports), hostile names
+const PE = { pe: peModel(), 'pe-dense': peModel({ dense: true }), 'pe-hostile': peModel({ hostile: '.te\u202ext<b>' }) }
+
+function PeViews({ name }: { name: keyof typeof PE }) {
+  const model = PE[name]
+  const [selected, setSelected] = useState<string | null>('sec:0')
+  const region = model.regions.find((r) => r.id === selected)
+  return (
+    <>
+      <RegionsTable model={model} selected={selected} onSelect={setSelected} />
+      {region && <RegionDetail region={region} model={model} />}
+      <ImportsExports model={model} />
+      <output data-testid="host-selected">{selected ?? ''}</output>
+    </>
+  )
+}
 
 function Views({ name }: { name: ViewName }) {
   const [place, setPlace] = useState<number | null>(null)
@@ -69,5 +86,5 @@ function Views({ name }: { name: ViewName }) {
 }
 
 export function mountView(el: Element, name: ViewName): void {
-  createRoot(el).render(<Views name={name} />)
+  createRoot(el).render(name === 'pe' || name === 'pe-dense' || name === 'pe-hostile' ? <PeViews name={name} /> : <Views name={name} />)
 }

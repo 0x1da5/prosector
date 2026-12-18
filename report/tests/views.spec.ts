@@ -117,6 +117,71 @@ test('a crafted layout (thousands of regions, a direction override in a name): p
   expect(errors).toEqual([])
 })
 
+test('PE region detail: Characteristics by name and the virtual size, no readelf line', async ({ page }) => {
+  const errors = await openView(page, 'pe')
+  const detail = page.getByTestId('layout-detail')
+  await expect(detail.locator('.lm-detail-name')).toHaveText('.text')
+  await expect(detail.getByTestId('pe-characteristics')).toHaveText('0x60000020 CNT_CODE MEM_EXECUTE MEM_READ')
+  await expect(detail.getByTestId('pe-virtual-size')).toHaveText('0x1f0 (496 B)')
+  await expect(detail.getByTestId('layout-perms-bridge')).toHaveCount(0)
+  await expect(detail.locator('.lm-detail-attrs')).not.toContainText('characteristic_names')
+  const table = page.getByTestId('regions-table')
+  await expect(table.locator('tr[data-region="sec:0"] td').first()).toHaveText('.text')
+  await expect(table.locator('tr[data-region="sec:0"] td').nth(5)).toHaveText('R-X')
+  await table.locator('tr[data-region="dir:import"] button').click()
+  await expect(detail.getByTestId('pe-characteristics')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('Imports | Exports: two tabs, an ordinal as #n, a forwarder as text, the delay table named', async ({ page }) => {
+  const errors = await openView(page, 'pe')
+  const ie = page.getByTestId('imports-exports')
+  await expect(ie.getByRole('tab', { name: /Imports/ })).toHaveAttribute('aria-selected', 'true')
+  const imp = ie.getByTestId('imp-row')
+  await expect(imp).toHaveCount(3)
+  await expect(imp.nth(0)).toContainText('KERNEL32.dll')
+  await expect(imp.nth(0)).toContainText('ExitProcess')
+  await expect(imp.nth(1)).toContainText('#7')
+  await expect(imp.nth(2)).toContainText('delay')
+  await ie.getByRole('tab', { name: /Exports/ }).click()
+  await expect(ie.getByRole('tab', { name: /Exports/ })).toHaveAttribute('aria-selected', 'true')
+  const exp = ie.getByTestId('exp-row')
+  await expect(exp).toHaveCount(3)
+  await expect(exp.nth(0)).toContainText('#1')
+  await expect(exp.nth(0)).toContainText('fn_0')
+  await expect(exp.nth(1)).toContainText('OTHER.fn_one')
+  await expect(exp.nth(2)).toContainText('(no name)')
+  // the arrow keys move between the tabs
+  await ie.getByRole('tab', { name: /Exports/ }).press('ArrowLeft')
+  await expect(ie.getByRole('tab', { name: /Imports/ })).toBeFocused()
+  await expect(ie.getByRole('tab', { name: /Imports/ })).toHaveAttribute('aria-selected', 'true')
+  expect(errors).toEqual([])
+})
+
+test('PE dense: 3,000 sections and 20,000 exports, 200 rows a page', async ({ page }) => {
+  const errors = await openView(page, 'pe-dense')
+  await expect(page.getByTestId('regions-table').getByTestId('regions-range')).toHaveText(/^1–200 of 30\d\d$/)
+  const ie = page.getByTestId('imports-exports')
+  await ie.getByRole('tab', { name: /Exports/ }).click()
+  await expect(ie.getByTestId('exports-range')).toHaveText('1–200 of 20000')
+  await expect(ie.getByTestId('exp-row')).toHaveCount(200)
+  await ie.getByRole('button', { name: 'next →' }).click()
+  await expect(ie.getByTestId('exports-range')).toHaveText('201–400 of 20000')
+  await expect(ie.getByTestId('exp-row').first()).toContainText('#201')
+  expect(errors).toEqual([])
+})
+
+test('PE hostile: markup and a direction override in names shown as text, escaped', async ({ page }) => {
+  const errors = await openView(page, 'pe-hostile')
+  await expect(page.getByTestId('layout-detail').locator('.lm-detail-name')).toHaveText('.te⟨U+202E⟩xt<b>')
+  const ie = page.getByTestId('imports-exports')
+  await expect(ie.getByTestId('imp-row').first()).toContainText('.te⟨U+202E⟩xt<b>')
+  await ie.getByRole('tab', { name: /Exports/ }).click()
+  await expect(ie.getByTestId('exp-row').first()).toContainText('.te⟨U+202E⟩xt<b>')
+  await expect(page.locator('#host b')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
 test('views.css reads only --lm-* variables', () => {
   const css = readFileSync(join(__dirname, '..', '..', 'viewer', 'views', 'views.css'), 'utf8')
   const names = [...css.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1])
@@ -153,15 +218,16 @@ const colours = (page: Page, sel: string) =>
     return { fg, bg }
   })
 
-const TEXT: Record<'hex' | 'strings' | 'hashes' | 'region', string> = {
+const TEXT: Record<'hex' | 'strings' | 'hashes' | 'region' | 'pe', string> = {
   hex: '.hx-row .o',
   strings: '[data-testid="str-row"] .str-v .mono',
   hashes: '[data-testid="id-sha256"] dd .mono',
   region: '[data-testid="layout-detail"] .lm-detail-dl dd',
+  pe: '[data-testid="imp-row"] td',
 }
 
 for (const colorScheme of ['light', 'dark'] as const)
-  for (const view of ['hex', 'strings', 'hashes', 'region'] as const)
+  for (const view of ['hex', 'strings', 'hashes', 'region', 'pe'] as const)
     test(`${view} in ${colorScheme}: drawn without errors, its text readable on its background`, async ({ page }) => {
       await page.emulateMedia({ colorScheme })
       const errors = await openView(page, view)

@@ -25,17 +25,20 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
 - The JSON is the tool's own: `prosector … --json` hands over to the tool's CLI, so both print the same bytes.
 - The same bytes, caps and tool version give the same output, byte for byte (only a time budget can cut a walk
   differently, and then `limits` says so).
-- The viewer (`viewer/`) reads `format-inspector/layout@1` through its TypeScript mirror `viewer/model.ts`;
-  `tests/test_layout_plug.py` fails when the mirror and the schema differ in the schema id, the region kinds, or any
-  object's field names and required-ness. Its props, its exports (`LayoutMap`, `LayoutKey`, `./model`, `./scale`,
-  `./invisible`, `./inspector.css`) and its theming variables (`--lm-*`, `tools/format-inspector/README.md` →
+- The viewer (`viewer/`) reads `format-inspector/layout@1` and `@2` through their TypeScript mirror `viewer/model.ts`:
+  the `@1` types (`LayoutModel`, `Region`, `RegionKind`, …) are unchanged, and beside them the `@2` types are a superset
+  (`LayoutModel2`, `Region2`, `RegionKind2`, `Import`, `ImportEntry`, `Export`, `PeInfo`); every prop that takes a
+  model takes either (`AnyLayoutModel` = `LayoutModel | LayoutModel2`). `tests/test_layout_plug.py` fails when a
+  mirror and its schema differ in the schema id, the region kinds, or any object's field names and required-ness.
+  Its props (`LayoutKey` also takes the model's `format`, to word the mapped segments), its exports (`LayoutMap`,
+  `LayoutKey`, `./model`, `./scale`, `./invisible`, `./inspector.css`) and its theming variables (`--lm-*`, `tools/format-inspector/README.md` →
   Theming contract) are part of the contract too. So are the kit's exports (`./viewer/kit`: `HexView`, `FileStrip`,
   `SearchBar`, `Pager` and the rest of `viewer/kit/index.ts`) and its variables: `--lm-chip-bg`, `--lm-range-pick`,
   `--lm-warn` and the `--lm-hx-*` set (hex byte classes `zero print ctrl ff high` and their `mm-` minimap shades,
   `mm-bg mm-sec mm-box mm-box-line`, `fold`, `hover`, entropy ramp `ent-0`..`ent-5`, section tints `s0`..`s5`). Each
   defaults to the host's token with the name minus `lm-` (`--lm-hx-fold` ← `--hx-fold`), then to a light or dark value
   in `inspector.css`. The kit's elements read them from an ancestor `.lm`. And the views (`./viewer/views`:
-  `HexExplorer`, `Strings`, `HashesCard`, `RegionDetail`, `RegionsTable`, with their props and the rest of
+  `HexExplorer`, `Strings`, `HashesCard`, `RegionDetail`, `RegionsTable`, `ImportsExports`, with their props and the rest of
   `viewer/views/index.ts`) with `./viewer/content` (the TypeScript mirror of hashes@1 and strings@1); each view's
   root carries `lm`.
 - The readable text of `prosector inspect` and `disasm`, and the page of `prosector report`, are for people. They are

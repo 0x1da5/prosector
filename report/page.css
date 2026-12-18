@@ -31,6 +31,9 @@ body {
 .r-regions { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; align-items: start; margin: 14px 0; }
 .r-regions .lm-regions { max-height: 22rem; overflow: auto; }
 .r-regions .r-cap { margin: 0; }
+/* the regions table, then (a PE) its Imports | Exports tables */
+.r-tables { display: grid; gap: 14px; min-width: 0; }
+.r-regions .lm-ie-scroll { max-height: 22rem; overflow: auto; }
 @media (max-width: 900px) { .r-regions { grid-template-columns: minmax(0, 1fr); } }
 /* Body: the view buttons, one pressed */
 .r-views { display: flex; gap: 0; }

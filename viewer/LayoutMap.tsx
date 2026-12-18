@@ -1,6 +1,6 @@
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from 'react'
 import './inspector.css'
-import type { Highlight, LayoutModel, Region } from './model'
+import type { AnyLayoutModel, AnyRegion as Region, Highlight } from './model'
 import {
   BAND_BUDGET,
   bandLabel,
@@ -8,6 +8,7 @@ import {
   fileExtent,
   fmtSize,
   hex,
+  isLoadSegment,
   layoutBands,
   regionName,
   spanCount,
@@ -18,8 +19,8 @@ import {
   type SlotCounts,
 } from './scale'
 
-// A disk ↔ memory map of an ELF file's layout model: file column left, memory column right, connectors from
-// each LOAD's file bytes to where they land in memory. Draws facts only; inferences arrive from the host as
+// A disk ↔ memory map of a file's layout model (ELF, PE): file column left, memory column right, connectors from
+// each loader-mapped segment's file bytes (an ELF LOAD, a PE section) to where they land in memory. Draws facts only; inferences arrive from the host as
 // `highlights` and are drawn as a dashed outline + tooltip ("inferred: …"). Imports nothing outside this folder.
 //
 // Crafted headers can declare tens of thousands of regions. The map draws at most BAND_BUDGET bands per column (runs
@@ -27,7 +28,7 @@ import {
 // layer is memoised so a hover re-renders only the readout, and pointer/focus events go through one delegated handler.
 
 export type LayoutMapProps = {
-  model: LayoutModel
+  model: AnyLayoutModel
   highlights?: Highlight[]
   selected?: string | null
   onSelect?: (regionId: string) => void
@@ -46,24 +47,25 @@ export type LayoutKeyInfo = { grouped: boolean; inferred: boolean }
 const HINT = 'Hover, tap or Tab to a band for its offsets and sizes; click or Enter selects it.'
 
 /** The map's key and how-to hint, shown by the host (the map reports `grouped` / `inferred` through `onKey`).
- * `grouped` lists the "N regions" group band, `inferred` the dashed outline of a host-supplied inference. */
-export function LayoutKey({ grouped = false, inferred = false }: Partial<LayoutKeyInfo>): JSX.Element {
+ * `grouped` lists the "N regions" group band, `inferred` the dashed outline of a host-supplied inference; `format` (the
+ * model's) words the mapped segments (an ELF LOAD, a PE section). */
+export function LayoutKey({ grouped = false, inferred = false, format = null }: Partial<LayoutKeyInfo> & { format?: string | null }): JSX.Element {
   return (
     <div className="lm lm-key">
       <p className="lm-key-hint">{HINT}</p>
-      <Legend grouped={grouped} inferred={inferred} />
+      <Legend grouped={grouped} inferred={inferred} pe={format === 'pe'} />
     </div>
   )
 }
 
-function Legend({ grouped, inferred }: { grouped: boolean; inferred: boolean }): JSX.Element {
+function Legend({ grouped, inferred, pe }: { grouped: boolean; inferred: boolean; pe: boolean }): JSX.Element {
   return (
     <ul className="lm-legend" aria-label="Legend">
       <li><i className="lm-sw header" />header</li>
       <li><i className="lm-sw code" />code (X)</li>
       <li><i className="lm-sw data" />data</li>
       <li><i className="lm-sw noload" />not loaded</li>
-      <li><i className="lm-sw load" />LOAD segment</li>
+      <li><i className="lm-sw load" />{pe ? 'section or headers, as the loader maps them' : 'LOAD segment'}</li>
       <li><i className="lm-sw gap" />gap (uncovered)</li>
       <li><i className="lm-sw slack" />page slack</li>
       <li><i className="lm-sw overlay" />overlay (after the last covered byte)</li>
@@ -100,14 +102,19 @@ function fit(text: string, width: number): string {
 }
 
 /** Visual role of a region; each role also differs by text, outline or pattern, never colour alone. */
-function role(r: Region): string {
+function role(r: Region, format: string | null): string {
   switch (r.kind) {
     case 'ehdr':
     case 'phdr_table':
     case 'shdr_table':
+    case 'dos_header':
+    case 'dos_stub':
+    case 'rich_header':
+    case 'pe_header':
+    case 'section_table':
       return 'header'
     case 'segment':
-      return r.attrs.type === 'LOAD' ? 'load' : 'bracket'
+      return isLoadSegment(r, format) ? 'load' : 'bracket'
     case 'section':
       if (!r.mem) return 'noload'
       if (!r.file) return 'zero' // NOBITS (.bss): memory only, drawn like zero-fill
@@ -120,6 +127,10 @@ function role(r: Region): string {
       return 'overlay'
     case 'zero_fill':
       return 'zero'
+    case 'coff_symbols':
+      return 'noload'
+    case 'data_dir':
+      return r.mem ? 'data' : 'noload' // the certificate table is in the file only
     default:
       return 'data'
   }
@@ -232,7 +243,7 @@ function linkPath(l: Link, head: number, x1: number, x2: number): string {
 }
 
 /** What every band needs and that changes only with the model or the drawing size. */
-type Ctx = { HEAD: number; narrow: boolean; uid: string; byId: Map<string, Region> }
+type Ctx = { HEAD: number; narrow: boolean; uid: string; byId: Map<string, Region>; format: string | null }
 
 const nameOf = (byId: Map<string, Region>, id: string) => {
   const r = byId.get(id)
@@ -252,13 +263,13 @@ type BandProps = { b: Band; column: Column; x: number; w: number; hl: Highlight[
 
 /** One band. Memoised: a hover, or a selection that is not this band's, never re-renders it. */
 const BandView = memo(function BandView({ b, column, x, w, hl, sel, ctx }: BandProps): JSX.Element | null {
-  const { HEAD, narrow, uid, byId } = ctx
+  const { HEAD, narrow, uid, byId, format } = ctx
   const members = b.members
   const reg = members ? undefined : byId.get(b.id)
   if (!members && !reg) return null
   const y = HEAD + b.y
   const h = Math.max(b.h, 1)
-  const rl = reg ? role(reg) : 'group'
+  const rl = reg ? role(reg, format) : 'group'
   const folded = b.folded ?? []
   const cls = `lm-hit${sel ? ' sel' : ''}${hl.length ? ' flagged' : ''}`
   let tip: string
@@ -283,9 +294,11 @@ const BandView = memo(function BandView({ b, column, x, w, hl, sel, ctx }: BandP
     ].join('\n')
     aria = `${regionName(reg)}, ${rangeText(reg, column)}${reg.perms ? `, ${reg.perms}` : ''}${inferredAria(hl)}`
     if (rl === 'load') {
-      const type = typeof reg.attrs.type === 'string' ? reg.attrs.type : 'LOAD'
+      // an ELF LOAD by its type (short of room: its perms); a PE section (no type) by its name (short of room: still that)
+      const elf = typeof reg.attrs.type === 'string'
+      const type = elf ? String(reg.attrs.type) : regionName(reg)
       const perms = reg.perms ?? ''
-      const head = `${type} ${perms}`.trim().length * CHAR_W + 8 <= w ? `${type} ${perms}`.trim() : perms || type
+      const head = `${type} ${perms}`.trim().length * CHAR_W + 8 <= w ? `${type} ${perms}`.trim() : elf ? perms || type : type
       const size = column === 'file' ? fmtSize(reg.file?.size ?? 0) : fmtSize(hex(reg.mem?.size) ?? 0n)
       // a compressed band is not to scale, so its true size is printed even when narrow
       lines = narrow && !b.compressed ? [head] : [head, size]
@@ -422,8 +435,8 @@ function ParserNotes({ errors }: { errors: string[] }) {
 }
 
 // the last layout per model object: a remount, or a development double render, never lays out the same model twice
-const layouts = new WeakMap<LayoutModel, { key: string; lay: BandLayout }>()
-function cachedLayout(model: LayoutModel, colH: number, minBand: number): BandLayout {
+const layouts = new WeakMap<AnyLayoutModel, { key: string; lay: BandLayout }>()
+function cachedLayout(model: AnyLayoutModel, colH: number, minBand: number): BandLayout {
   const key = `${colH}:${minBand}`
   const hit = layouts.get(model)
   if (hit?.key === key) return hit.lay
@@ -499,13 +512,14 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
   }, [model, minBand])
   const lay: BandLayout = useMemo(() => cachedLayout(model, colH, minBand), [model, colH, minBand])
 
-  const byId = useMemo(() => new Map(model.regions.map((r) => [r.id, r])), [model])
+  const byId = useMemo(() => new Map<string, Region>(model.regions.map((r) => [r.id, r])), [model])
   const marks = useMemo(() => {
     const m = new Map<string, Highlight[]>()
     for (const h of highlights) m.set(h.region, [...(m.get(h.region) ?? []), h])
     return m
   }, [highlights])
-  const ctx: Ctx = useMemo(() => ({ HEAD, narrow, uid, byId }), [HEAD, narrow, uid, byId])
+  const format = model.format
+  const ctx: Ctx = useMemo(() => ({ HEAD, narrow, uid, byId, format }), [HEAD, narrow, uid, byId, format])
 
   const W = width
   const gutter = clamp(W * 0.14, 34, 140)
