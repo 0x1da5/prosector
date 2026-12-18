@@ -304,7 +304,8 @@ def test_rich_marker_splits_the_stub() -> None:
     r = by_id(m)
     assert r["rich_header"]["file"] == {"offset": 0x50, "size": len(stub) - 16}
     assert r["dos_stub"]["file"] == {"offset": 0x40, "size": 16}
-    assert r["rich_header"]["attrs"]["key"] == "0x44332211"
+    a = r["rich_header"]["attrs"]
+    assert a["key"] == "0x44332211" and a["source"] == "not in Microsoft's PE Format specification"
     assert "rich_header" not in by_id(valid(layout(pegen.build(stub=stub[:-12] + b"Rch" * 4, e_lfanew=0xC0))))
 
 
@@ -438,3 +439,12 @@ def test_entry_past_the_address_space() -> None:
     m2 = valid(layout(pegen.build(image_base=0xFFFFFFFFFFFF0000, entry=0x10000)))
     assert has(m2, "entry", "64-bit address space")
     assert not has(valid(layout(pegen.build(entry=0x1000))), "entry")
+
+
+def test_entry_inside_the_headers_is_named_headers_even_when_a_section_overlaps() -> None:
+    """[PE §Optional Header Windows-Specific Fields (Image Only)]: the headers are mapped at ImageBase for
+    SizeOfHeaders; the bytes of an RVA below it come from the headers, as `rva_to_file` reads them, whatever a section
+    table entry says about the same RVA."""
+    sec = {"name": b".t", "data": b"\xc3" * 16, "va": 0x100, "vsize": 0x100, "chars": pegen.TEXT}
+    m = valid(layout(pegen.build(sections=[sec], entry=0x180)))
+    assert m["entry_region"] == "headers"

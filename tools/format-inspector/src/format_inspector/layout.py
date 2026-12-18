@@ -546,7 +546,14 @@ def _pe_layout(data: bytes) -> dict[str, Any]:
         if stub_end > 0x40:
             header_region("dos_stub", "dos_stub", "MS-DOS stub", 0x40, stub_end - 0x40, {})
         if rich is not None:
-            header_region("rich_header", "rich_header", "Rich", rich[0], rich[1] - rich[0], {"key": _hex(rich[2])})
+            header_region(
+                "rich_header",
+                "rich_header",
+                "Rich",
+                rich[0],
+                rich[1] - rich[0],
+                {"key": _hex(rich[2]), "source": "not in Microsoft's PE Format specification"},
+            )
             if rich[1] < h.e_lfanew:  # the stub goes on up to the signature
                 header_region("dos_stub:1", "dos_stub", "MS-DOS stub", rich[1], h.e_lfanew - rich[1], {})
     # [PE §Signature (Image Only)], [PE §COFF File Header (Object and Image)], [PE §Optional Header (Image Only)]
@@ -741,8 +748,9 @@ def _pe_layout(data: bytes) -> dict[str, Any]:
     # entry point is present, this field must be zero."
     has_entry = bool(entry) or not dll
     if has_entry:
-        hit = pe.section_of(h, entry)
-        entry_region = f"sec:{hit.index}" if hit else "headers" if entry < soh else None
+        # [PE §Optional Header Windows-Specific Fields (Image Only)]: the headers first, as `pe._piece` reads the bytes
+        hit = None if entry < soh else pe.section_of(h, entry)
+        entry_region = "headers" if entry < soh else f"sec:{hit.index}" if hit else None
         if base + entry >= space:
             errs.add(f"entry: memory range passes the end of the {64 if h.plus else 32}-bit address space")
     # [PE §The .idata Section], [PE §Delay-Load Import Tables (Image Only)], [PE §The .edata Section (Image Only)]

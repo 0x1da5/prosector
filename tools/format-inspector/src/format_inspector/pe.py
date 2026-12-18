@@ -24,7 +24,9 @@ DIRECTORY_NAMES = (
 )  # fmt: skip  # [PE §Optional Header Data Directories (Image Only)], in table order
 EXPORT, IMPORT, CERTIFICATE, DELAY_IMPORT = 0, 1, 4, 13
 MAX_DLLS, MAX_IMPORT_ENTRIES, MAX_EXPORTS = 512, 20_000, 20_000  # caps, each recorded in `limits`
-MAX_TABLE_TEXT = 3 * 1024 * 1024  # characters of names and forwarders in all; the cut is in `limits`. A control character
+MAX_TABLE_TEXT = (
+    3 * 1024 * 1024
+)  # characters of names and forwarders in all; the cut is in `limits`. A control character
 # is 6 bytes of JSON, so the page of the worst file stays under 20 MiB
 
 # PE32 / PE32+ field offsets inside the optional header [PE §Optional Header Standard Fields (Image Only)],
