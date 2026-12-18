@@ -1,6 +1,6 @@
 # prosector
 
-prosector looks at an ELF file's bytes without running them and tells you what is there: how the file sits on disk
+prosector looks at an ELF or PE file's bytes without running them and tells you what is there: how the file sits on disk
 and how a loader would map it, and the instructions a deterministic walk reaches from its entry point, symbols and
 init arrays. It prints readable text, versioned JSON, or one self-contained HTML page with a disk-to-memory map, a
 hex view, the strings and the listing.
@@ -87,7 +87,7 @@ prosector report a.out -o a.html           # one HTML page: map, hex, strings, l
   invisible characters are written as `\x..` / `\u....` escapes, so a name cannot drive your terminal or reorder
   what you read.
 - A path that cannot be read, or is not a regular file (a directory, FIFO or device is never read), exits 2, and so
-  does an output file that cannot be written or names the input file. A file that is not ELF is said so and exits 0.
+  does an output file that cannot be written or names the input file. A file that is neither ELF nor PE is said so and exits 0.
 
 ### The report page
 Two tabs. **Anatomy:** the disk-to-memory map and its key, the table of regions, the selected region's fields, and a
@@ -138,11 +138,18 @@ Each model names itself in its `schema` field; the files are JSON Schema.
 |---|---|---|
 | `format-inspector/layout@1` | `tools/format-inspector/schema/layout-1.schema.json` | regions (`ehdr`, `phdr_table`, `shdr_table`, `segment`, `section`, `gap`, `overlay`, `page_slack`, `zero_fill`), loader mappings, entry, limits, errors |
 | `disassembler/listing@1` | `tools/disassembler/schema/listing-1.schema.json` | architecture, walk roots, blocks, gaps not walked, indirect branches, conflicts, limits, errors; the listing (tab-separated) and its index ride beside it |
+| `format-inspector/layout@2` | `tools/format-inspector/schema/layout-2.schema.json` | the same, for ELF and PE; a PE file adds its sections, imports, exports and entry |
+| `disassembler/listing@2` | `tools/disassembler/schema/listing-2.schema.json` | the same, for ELF and PE |
+
+A PE file (Windows executable or DLL) is read into `layout@2` and walked into `listing@2`: its sections, imports,
+exports, entry point, TLS callbacks and `.pdata` function table. The default is ELF `@1` and PE `@2`; `--schema 1` or
+`--schema 2` on `inspect` and `disasm` picks one (`@1` cannot hold a PE file, and says so). The rules follow
+Microsoft's "PE Format" specification.
 
 Field by field: `tools/format-inspector/README.md` and `tools/disassembler/README.md`. What may change and how:
 `CONTRACT.md`.
 
-Architectures decoded: x86, x86-64, ARM (and Thumb), AArch64, MIPS32/64, PowerPC 32/64, SPARC. ELF only for now.
+Architectures decoded: x86, x86-64, ARM (and Thumb), AArch64, MIPS32/64, PowerPC 32/64, SPARC. ELF and PE (x86, x86-64, ARM Thumb-2, ARM64).
 
 ## As a library
 

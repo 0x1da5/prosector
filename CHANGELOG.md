@@ -3,6 +3,20 @@
 One version for the whole repository (the Python packages format-inspector, disassembler, content-reader and prosector,
 and the viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 
+## Unreleased
+
+### Added
+- PE support. format-inspector reads a PE file into `format-inspector/layout@2` and the disassembler walks it into
+  `disassembler/listing@2` (sections, imports, exports, entry point, TLS callbacks, `.pdata`); the rules follow
+  Microsoft's "PE Format" specification. The report page shows a PE file's sections, imports and exports.
+- `--schema {1,2}` on `inspect` and `disasm`. Default: ELF `@1`, PE `@2`; `@2` of an ELF equals its `@1` except the
+  schema id; `--schema 1` on a PE file gives an empty `@1` model with an error saying `@2` is needed.
+- The site gets a PE demo report (`demo.exe`, built with mingw-w64 when present), and CI builds and inspects it.
+
+### Changed
+- viewer: the exported prop types are widened to accept `LayoutModel | LayoutModel2`. No caller that passes a value
+  breaks; a host that reads a prop type back as `LayoutModel` now sees the union.
+
 ## 0.3.0 (2026-12-15)
 
 ### Added

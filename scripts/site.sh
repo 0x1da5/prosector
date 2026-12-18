@@ -8,5 +8,16 @@ mkdir -p "$out"
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 ${CC:-cc} -O2 -fno-asynchronous-unwind-tables -o "$work/demo" "$root/site/demo.c"
 (cd "$work" && uv run --project "$root" --no-sync prosector report demo -o "$out/demo.html")
+# a Windows (PE) demo of the same program, when a mingw-w64 compiler is present
+mingw=${MINGW_CC:-x86_64-w64-mingw32-gcc}
+if command -v "$mingw" >/dev/null 2>&1; then
+  "$mingw" -O2 -o "$work/demo.exe" "$root/site/demo.c"
+  (cd "$work" && uv run --project "$root" --no-sync prosector report demo.exe -o "$out/demo-pe.html")
+  pe=1
+else
+  echo "site.sh: $mingw not found; skipping the PE demo (no demo-pe.html)" >&2
+  pe=0
+fi
 cp "$root/site/index.html" "$out/index.html"
+[ "$pe" = 1 ] || sed -i '/demo-pe\.html/d' "$out/index.html"
 cp "$root"/assets/*.png "$out/"

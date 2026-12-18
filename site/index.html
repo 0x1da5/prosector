@@ -23,16 +23,17 @@ code{font-size:.92em}
 <body>
 <main>
   <h1>prosector</h1>
-  <p>prosector reads an ELF file's bytes without running them and shows what is there: how the file sits on disk and
+  <p>prosector reads an ELF or PE file's bytes without running them and shows what is there: how the file sits on disk and
   how a loader would map it, the code a walk reaches from its entry point, its digests and strings. Readable text,
   versioned JSON, or one self-contained HTML page.</p>
   <p class="mu">Facts only. It never runs, loads or emulates its input, and every header it reads is bounds-checked.</p>
   <p>
     <a class="go main" href="demo.html">Open a live report</a>
+    <a class="go" href="demo-pe.html">Open a Windows (PE) report</a>
     <a class="go" href="https://github.com/0x1da5/prosector">Source and install</a>
   </p>
   <p class="mu">The live report is the page <code>prosector report</code> writes, for a small C program
-  (<a href="https://github.com/0x1da5/prosector/blob/main/site/demo.c">demo.c</a>) compiled when this site was built.
+  (<a href="https://github.com/0x1da5/prosector/blob/main/site/demo.c">demo.c</a>) compiled when this site was built (the Windows report is the same program built for Windows).
   It runs only its own script and loads nothing.</p>
   <figure><img src="anatomy.png" alt="The Anatomy tab: the file on disk beside its memory layout, the regions table, a region's fields and its hex">
     <figcaption>Anatomy: the file on disk beside how a loader maps it; click a region for its fields and bytes.</figcaption></figure>
