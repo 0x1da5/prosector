@@ -16,11 +16,11 @@ C program ([`site/demo.c`](site/demo.c)).
 
 | Part | Path | What |
 |---|---|---|
-| format-inspector | `tools/format-inspector/` | the layout: regions, loader mappings, entry, page slack, gaps, overlay; schema `format-inspector/layout@1`. Standard library only |
-| disassembler | `tools/disassembler/` | the code a deterministic walk reaches ([Capstone](https://www.capstone-engine.org/) 5.0.9), and the executable bytes it never reached; schema `disassembler/listing@1` |
+| format-inspector | `tools/format-inspector/` | the layout of an ELF or PE file: regions, loader mappings, entry, page slack (ELF), gaps, overlay, and for PE the imports and exports; schemas `format-inspector/layout@1` (ELF) and `@2` (ELF and PE). Standard library only |
+| disassembler | `tools/disassembler/` | the code a deterministic walk reaches ([Capstone](https://www.capstone-engine.org/) 5.0.9), and the executable bytes it never reached, in an ELF or PE file; schemas `disassembler/listing@1` (ELF) and `@2` (ELF and PE) |
 | content-reader | `tools/content-reader/` | the digests (MD5, SHA-1, SHA-256) and the printable ASCII and UTF-16LE strings; schemas `content-reader/hashes@1`, `content-reader/strings@1`. Standard library only |
 | the command | `src/prosector/` | `prosector inspect`, `disasm`, `report` over both tools; `app` and `desktop-install`, a window and a menu icon for `report` |
-| viewer | `viewer/` | the layout map, a React component for `format-inspector/layout@1` |
+| viewer | `viewer/` | the layout map, a React component for `format-inspector/layout@1` and `@2` |
 | report page | `report/` | the script `prosector report` inlines: the viewer's views mounted on the page's data |
 
 ## Install
@@ -136,8 +136,8 @@ Each model names itself in its `schema` field; the files are JSON Schema.
 
 | Id | Schema | What |
 |---|---|---|
-| `format-inspector/layout@1` | `tools/format-inspector/schema/layout-1.schema.json` | regions (`ehdr`, `phdr_table`, `shdr_table`, `segment`, `section`, `gap`, `overlay`, `page_slack`, `zero_fill`), loader mappings, entry, limits, errors |
-| `disassembler/listing@1` | `tools/disassembler/schema/listing-1.schema.json` | architecture, walk roots, blocks, gaps not walked, indirect branches, conflicts, limits, errors; the listing (tab-separated) and its index ride beside it |
+| `format-inspector/layout@1` | `tools/format-inspector/schema/layout-1.schema.json` | an ELF file: regions (`ehdr`, `phdr_table`, `shdr_table`, `segment`, `section`, `gap`, `overlay`, `page_slack`, `zero_fill`), loader mappings, entry, limits, errors |
+| `disassembler/listing@1` | `tools/disassembler/schema/listing-1.schema.json` | an ELF file: architecture, walk roots, blocks, gaps not walked, indirect branches, conflicts, limits, errors; the listing (tab-separated) and its index ride beside it |
 | `format-inspector/layout@2` | `tools/format-inspector/schema/layout-2.schema.json` | the same, for ELF and PE; a PE file adds its sections, imports, exports and entry |
 | `disassembler/listing@2` | `tools/disassembler/schema/listing-2.schema.json` | the same, for ELF and PE |
 

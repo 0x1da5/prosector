@@ -67,7 +67,7 @@ function Legend({ grouped, inferred, pe }: { grouped: boolean; inferred: boolean
       <li><i className="lm-sw noload" />not loaded</li>
       <li><i className="lm-sw load" />{pe ? 'section or headers, as the loader maps them' : 'LOAD segment'}</li>
       <li><i className="lm-sw gap" />gap (uncovered)</li>
-      <li><i className="lm-sw slack" />page slack</li>
+      {!pe && <li><i className="lm-sw slack" />page slack</li>}
       <li><i className="lm-sw overlay" />overlay (after the last covered byte)</li>
       <li><i className="lm-sw zero" />zero-fill (memory only)</li>
       <li><i className="lm-sw entry" />entry point</li>

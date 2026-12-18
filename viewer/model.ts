@@ -71,7 +71,9 @@ export type RegionKind2 =
   | 'coff_symbols'
   | 'data_dir'
 
-/** A region of `@2`: a PE section's attrs also hold a list (`characteristic_names`). */
+/** A region of `@2`: a PE section's attrs also hold a list (`characteristic_names`). A PE section (kind `segment`,
+ * id `sec:<index>`) carries these attrs: `index` (integer), `characteristics` (hex string), `characteristic_names` (string[]),
+ * `virtual_size`, `virtual_address`, `size_of_raw_data` and `pointer_to_raw_data` (hex strings). */
 export type Region2 = {
   id: string
   kind: RegionKind2 | (string & {})

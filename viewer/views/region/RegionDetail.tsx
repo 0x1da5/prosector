@@ -7,6 +7,7 @@ import type { AnyLayoutModel, AnyRegion } from '../../model'
 import { fmtSize, hex as big, regionName, toHex } from '../../scale'
 import '../../inspector.css'
 import '../views.css'
+import { detailFields } from './fields'
 
 /** A segment's p_flags as readelf prints them (`R E`); null when the value is not a number. */
 function readelfFlags(flags: unknown): string | null {
@@ -23,7 +24,7 @@ export function RegionDetail({ region: r, model, go }: { region: AnyRegion; mode
   // a PE section: its Characteristics names (a list in layout@2) get their own line, with the virtual size
   const names = r.kind === 'segment' && Array.isArray(r.attrs.characteristic_names) ? r.attrs.characteristic_names : null
   const vsize = names ? big(typeof r.attrs.virtual_size === 'string' ? r.attrs.virtual_size : null) : null
-  const attrs = Object.entries(r.attrs).filter(([k]) => !(names && k === 'characteristic_names'))
+  const attrs = detailFields(r.attrs, names !== null)
   const flags = r.kind === 'segment' && !names ? readelfFlags(r.attrs.flags) : null
   return (
     <div className="lm lm-view lm-detail" data-testid="layout-detail">
