@@ -1,6 +1,6 @@
 {
   "name": "format-inspector-viewer",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "React viewer for the format-inspector layout model (format-inspector/layout@1): file and memory columns side by side. Pure view: takes a model, renders it, never executes anything.",
   "private": true,
   "type": "module",

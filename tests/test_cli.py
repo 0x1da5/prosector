@@ -65,7 +65,7 @@ def test_inspect_text(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Non
         f"sha256 {hashlib.sha256(raw).hexdigest()}",
         "format ELF64 little endian, type EXEC, x86-64 (0x3e)",
         "entry 0x400100 in .text (shdr:1)",
-        "schema format-inspector/layout@1 (format-inspector 0.3.0)",
+        "schema format-inspector/layout@1 (format-inspector 0.4.0)",
     ]
     assert any(ln.startswith("regions (") for ln in lines) and any(ln.startswith("loader mappings (2)") for ln in lines)
     assert any(ln.split()[:3] == ["shdr:1", "section", ".text"] for ln in lines)
@@ -142,7 +142,7 @@ def test_unreadable_path_and_dash_names(tmp_path: Path, capsys: pytest.CaptureFi
 def test_version(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["--version"])
-    assert capsys.readouterr().out.startswith("prosector 0.3.0 (format-inspector ")
+    assert capsys.readouterr().out.startswith("prosector 0.4.0 (format-inspector ")
 
 
 def test_the_command_words_facts_only() -> None:
@@ -301,7 +301,7 @@ def test_inspect_a_pe_says_class_kind_machine_subsystem_and_the_tables(
     w = words(out)
     assert rc == 0
     assert "format PE32+ little endian, DLL, AMD64 (0x8664), subsystem WINDOWS_GUI" in w
-    assert "schema format-inspector/layout@2 (format-inspector 0.3.0)" in w
+    assert "schema format-inspector/layout@2 (format-inspector 0.4.0)" in w
     assert "imports 1 DLL, 3 entries" in w and "exports 2 entries" in w
     assert "imports (3)" in w and "KERNEL32.dll Func0" in w and "KERNEL32.dll #7" in w
     assert "exports (2)" in w and "1 fn\\x1b 0x1000 -" in w and "2 - 0x203a forwarded to OTHER.f" in w

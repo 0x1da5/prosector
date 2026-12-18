@@ -1,6 +1,6 @@
 [project]
 name = "content-reader"
-version = "0.3.0"
+version = "0.4.0"
 description = "Static content facts about a file's bytes: digests and printable strings. Never executes input."
 requires-python = ">=3.12"
 license = "Apache-2.0"

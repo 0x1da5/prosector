@@ -3,4 +3,4 @@
 SCHEMA = "disassembler/listing@1"
 SCHEMA_2 = "disassembler/listing@2"
 INDEX_SCHEMA = "disassembler/listing-index@1"
-__version__ = "0.3.0"
+__version__ = "0.4.0"

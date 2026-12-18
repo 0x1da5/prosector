@@ -3,7 +3,7 @@
 One version for the whole repository (the Python packages format-inspector, disassembler, content-reader and prosector,
 and the viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 
-## Unreleased
+## 0.4.0 (2026-12-18)
 
 ### Added
 - PE support. format-inspector reads a PE file into `format-inspector/layout@2` and the disassembler walks it into
