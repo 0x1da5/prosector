@@ -388,3 +388,44 @@ def test_hostile_values_everywhere() -> None:
     assert has(m2, "NumberOfRvaAndSizes")
     for n in range(0, 0x300, 3):
         valid(layout(data[:n]))
+
+
+# --- Task 2 review findings ---------------------------------------------------------------------------------------
+
+
+def test_section_data_out_of_rva_order_in_the_file() -> None:
+    """[PE §Section Data]: "Section data must appear in order of the RVA values for the corresponding sections":
+    data placed backwards in the file is kept as written, with an error quoting the rule."""
+    secs = [
+        {"name": b".a", "data": b"A" * 0x10, "chars": pegen.RDATA, "raw_ptr": 0x400, "raw_size": 0x200},
+        {"name": b".b", "data": b"B" * 0x10, "chars": pegen.RDATA, "raw_ptr": 0x200, "raw_size": 0x200},
+    ]
+    m = valid(layout(pegen.build(sections=secs)))
+    assert by_id(m)["sec:1"]["file"] == {"offset": 0x200, "size": 0x200}
+    assert has(m, "sec:1", "must appear in order of the RVA values")
+    in_order = [{**secs[0], "raw_ptr": 0x200}, {**secs[1], "raw_ptr": 0x400}]
+    assert valid(layout(pegen.build(sections=in_order)))["errors"] == []
+
+
+def test_stub_bytes_after_the_rich_value_stay_stub() -> None:
+    """[PE §MS-DOS Stub (Image Only)]: the stub runs up to the signature; the bytes between the Rich value and
+    e_lfanew are stub too (a second `dos_stub` region)."""
+    key = b"\x11\x22\x33\x44"
+    dans = bytes(a ^ b for a, b in zip(b"DanS", key))
+    stub = b"\x0e\x1f" * 8 + dans + key * 3 + b"Rich" + key
+    m = valid(layout(pegen.build(stub=stub, e_lfanew=0xC0)))
+    r = by_id(m)
+    rich_end = 0x40 + len(stub)
+    assert r["rich_header"]["file"] == {"offset": 0x50, "size": rich_end - 0x50}
+    assert r["dos_stub:1"]["file"] == {"offset": rich_end, "size": 0xC0 - rich_end}
+    assert r["dos_stub:1"]["kind"] == "dos_stub"
+
+
+def test_entry_past_the_address_space() -> None:
+    """[PE §Optional Header Standard Fields (Image Only)]: AddressOfEntryPoint is "relative to the image base": past
+    2^32 (PE32) or 2^64 (PE32+) the same error sections and directories get."""
+    m = valid(layout(pegen.build(plus=False, image_base=0xFFFF0000, entry=0x10000, size_of_image=0x2000)))
+    assert has(m, "entry", "32-bit address space")
+    m2 = valid(layout(pegen.build(image_base=0xFFFFFFFFFFFF0000, entry=0x10000)))
+    assert has(m2, "entry", "64-bit address space")
+    assert not has(valid(layout(pegen.build(entry=0x1000))), "entry")

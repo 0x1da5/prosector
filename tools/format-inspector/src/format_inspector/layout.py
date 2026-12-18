@@ -547,6 +547,8 @@ def _pe_layout(data: bytes) -> dict[str, Any]:
             header_region("dos_stub", "dos_stub", "MS-DOS stub", 0x40, stub_end - 0x40, {})
         if rich is not None:
             header_region("rich_header", "rich_header", "Rich", rich[0], rich[1] - rich[0], {"key": _hex(rich[2])})
+            if rich[1] < h.e_lfanew:  # the stub goes on up to the signature
+                header_region("dos_stub:1", "dos_stub", "MS-DOS stub", rich[1], h.e_lfanew - rich[1], {})
     # [PE §Signature (Image Only)], [PE §COFF File Header (Object and Image)], [PE §Optional Header (Image Only)]
     header_region(
         "pe_header", "pe_header", "PE header", h.e_lfanew, 4 + pe.COFF_SIZE + h.size_of_optional_header,
@@ -684,6 +686,12 @@ def _pe_layout(data: bytes) -> dict[str, Any]:
         if s.virtual_address + s.mem_size > h.size_of_image:
             errs.add(f"{sid}: the section passes SizeOfImage {_hex(h.size_of_image)}")
         prev = s
+    # [PE §Section Data]: "Section data must appear in order of the RVA values for the corresponding sections"
+    placed = sorted((s.virtual_address, s.index, h.section_file_offset(s)) for s in h.sections if s.size_of_raw_data)
+    for (_, i0, o0), (_, i1, o1) in zip(placed, placed[1:]):
+        if o1 < o0:
+            errs.add(f"sec:{i1}: its data at file offset {_hex(o1)} comes before that of sec:{i0} at {_hex(o0)}; the "
+                     "spec: \"Section data must appear in order of the RVA values for the corresponding sections\"")  # fmt: skip
     if h.number_of_sections > MAX_SECTION_REGIONS:
         limits.append({"what": "sections", "shown": len(h.sections), "total": h.number_of_sections})
 
@@ -732,6 +740,14 @@ def _pe_layout(data: bytes) -> dict[str, Any]:
     ):  # [PE §Optional Header Standard Fields (Image Only)]: "When no entry point is present, this field must be zero."
         hit = pe.section_of(h, entry)
         entry_region = f"sec:{hit.index}" if hit else "headers" if entry < soh else None
+        if base + entry >= space:
+            errs.add(f"entry: memory range passes the end of the {64 if h.plus else 32}-bit address space")
+    # [PE §The .idata Section], [PE §Delay-Load Import Tables (Image Only)], [PE §The .edata Section (Image Only)]
+    imports = [{"dll": i.dll, "kind": i.kind, "iat": None if i.iat is None else _hex(base + i.iat),
+                "entries": [{"name": n, "ordinal": o, "hint": t} for n, o, t in i.entries]}
+               for i in pe.imports(data, h, errs.add, limits)]  # fmt: skip
+    exports = [{"ordinal": e.ordinal, "name": e.name, "rva": _hex(e.rva), "forwarder": e.forwarder}
+               for e in pe.exports(data, h, errs.add, limits)]  # fmt: skip
     return {
         "schema": SCHEMA_2,
         "parser": {"name": "format-inspector", "version": __version__},
@@ -756,6 +772,8 @@ def _pe_layout(data: bytes) -> dict[str, Any]:
         },
         "regions": regions,
         "mappings": mappings,
+        "imports": imports,
+        "exports": exports,
         "limits": limits,
         "errors": errs.result(),
     }

@@ -5,9 +5,13 @@ Pure byte reading: every read is checked against the end of the data."""
 from __future__ import annotations
 
 import struct
+from bisect import bisect_right
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
+from heapq import heappop, heappush
 
-from ._meta import MAX_SECTION_REGIONS
+from ._meta import MAX_NAME, MAX_SECTION_REGIONS
 
 PAGE_SIZE = 4096  # [PE §Other Contents of the File]: "4 K for Intel x86"
 COFF_SIZE = 20  # [PE §COFF File Header (Object and Image)]
@@ -18,7 +22,8 @@ DIRECTORY_NAMES = (
     "export", "import", "resource", "exception", "certificate", "base_reloc", "debug", "architecture",
     "global_ptr", "tls", "load_config", "bound_import", "iat", "delay_import", "clr", "reserved",
 )  # fmt: skip  # [PE §Optional Header Data Directories (Image Only)], in table order
-CERTIFICATE = 4
+EXPORT, IMPORT, CERTIFICATE, DELAY_IMPORT = 0, 1, 4, 13
+MAX_DLLS, MAX_IMPORT_ENTRIES, MAX_EXPORTS = 512, 20_000, 20_000  # caps, each recorded in `limits`
 
 # PE32 / PE32+ field offsets inside the optional header [PE §Optional Header Standard Fields (Image Only)],
 # [PE §Optional Header Windows-Specific Fields (Image Only)]
@@ -87,6 +92,26 @@ class PeHeaders:
     def low_alignment(self) -> bool:
         """[PE §Section Data]: SectionAlignment below the architecture's page size."""
         return self.section_alignment < PAGE_SIZE
+
+    @cached_property
+    def owners(self) -> tuple[list[int], list[int]]:
+        """RVA boundaries and, for the run from each one to the next, the index of the first section (in table order)
+        whose memory range holds it, -1 for none: `section_of` in O(log n) on any number of overlapping sections."""
+        spans = sorted(
+            (s.virtual_address, s.virtual_address + s.mem_size, s.index) for s in self.sections if s.mem_size
+        )
+        points = sorted({p for a, b, _ in spans for p in (a, b)})
+        heap: list[tuple[int, int]] = []
+        owners: list[int] = []
+        j = 0
+        for p in points:
+            while j < len(spans) and spans[j][0] <= p:
+                heappush(heap, (spans[j][2], spans[j][1]))
+                j += 1
+            while heap and heap[0][1] <= p:
+                heappop(heap)
+            owners.append(heap[0][0] if heap else -1)
+        return points, owners
 
     def section_file_offset(self, s: Section) -> int:
         """Where a section's data is in the file: PointerToRawData, or with low alignment its RVA, as
@@ -183,22 +208,321 @@ def parse(data: bytes) -> PeHeaders | str:
 
 def section_of(h: PeHeaders, rva: int) -> Section | None:
     """The first section whose memory range holds `rva`."""
-    for s in h.sections:
-        if s.virtual_address <= rva < s.virtual_address + s.mem_size:
-            return s
-    return None
+    points, owners = h.owners
+    k = bisect_right(points, rva) - 1
+    return h.sections[owners[k]] if k >= 0 and owners[k] >= 0 else None
+
+
+def _piece(h: PeHeaders, rva: int) -> tuple[int | None, int] | None:
+    """Where the image byte at `rva` comes from and how many bytes from there on come from the same place: (file
+    offset, n), (None, n) for zero fill, or None where no byte is: unmapped or past the end of the file. The headers
+    mapping first ([PE §Optional Header Windows-Specific Fields (Image Only)]: the headers are mapped at ImageBase
+    for SizeOfHeaders), then the section holding it [PE §Section Table (Section Headers)]; past SizeOfRawData "the
+    remainder of the section is zero-filled"."""
+    if 0 <= rva < h.size_of_headers:
+        return (rva, min(h.size_of_headers, h.file_size) - rva) if rva < h.file_size else None
+    s = section_of(h, rva)
+    if s is None:
+        return None
+    d = rva - s.virtual_address
+    if d >= s.file_mapped:
+        return None, s.mem_size - d
+    off = h.section_file_offset(s) + d
+    n = min(s.file_mapped - d, h.file_size - off)
+    return (off, n) if n > 0 else None
 
 
 def rva_to_file(h: PeHeaders, rva: int) -> int | None:
-    """The file offset of the byte at `rva`: through the headers mapping first ([PE §Optional Header
-    Windows-Specific Fields (Image Only)]: the headers are mapped at ImageBase for SizeOfHeaders), then the section
-    holding it [PE §Section Table (Section Headers)]. None when no file byte is there: unmapped, zero fill, or past
-    the end of the file."""
-    if 0 <= rva < h.size_of_headers:
-        off = rva
-    else:
-        s = section_of(h, rva)
-        if s is None or rva - s.virtual_address >= s.file_mapped:
-            return None
-        off = h.section_file_offset(s) + (rva - s.virtual_address)
-    return off if off < h.file_size else None
+    """The file offset of the byte at `rva`; None when no file byte is there: unmapped, zero fill, or past the end
+    of the file."""
+    p = _piece(h, rva)
+    return None if p is None else p[0]
+
+
+def read(data: bytes, h: PeHeaders, rva: int, n: int) -> bytes:
+    """Up to `n` bytes of the image as loaded, from `rva`: file bytes and zero fill, across sections adjacent in
+    memory; shorter when a byte with no source comes first."""
+    out = bytearray()
+    while len(out) < n:
+        p = _piece(h, rva + len(out))
+        if p is None:
+            break
+        off, k = p[0], min(p[1], n - len(out))
+        out += bytes(k) if off is None else data[off : off + k]
+    return bytes(out)
+
+
+Note = Callable[[str], None]
+Limits = list[dict[str, str | int]]  # `limits[]` rows: {what, shown, total}
+_CHUNK = 1 << 16  # bytes a read when a table is counted past its cap
+
+
+def _past_image(h: PeHeaders, rva: int, what: str, note: Note) -> None:
+    """[PE §Optional Header Windows-Specific Fields (Image Only)]: SizeOfImage is the size of the image "as the image
+    is loaded in memory": an RVA at or past it is outside the image."""
+    if rva >= h.size_of_image:
+        note(f"{what}: RVA 0x{rva:x} is past SizeOfImage 0x{h.size_of_image:x}")
+
+
+def _string(data: bytes, h: PeHeaders, rva: int, what: str, note: Note, end: int | None = None) -> str | None:
+    """The NUL-ended ASCII string at `rva` ([PE §Hint/Name Table], [PE §Export Name Table]: "null-terminated ASCII
+    strings"), clipped to MAX_NAME and decoded with replacement; read no further than RVA `end` when given. None,
+    with a note, when no byte is there."""
+    _past_image(h, rva, what, note)
+    limit = MAX_NAME + 1 if end is None else max(min(MAX_NAME + 1, end - rva), 0)
+    b = read(data, h, rva, limit)
+    if not b and limit:
+        note(f"{what}: RVA 0x{rva:x} has no byte in the image")
+        return None
+    stop = b.find(b"\0")
+    if stop == -1:
+        if len(b) > MAX_NAME:
+            note(f"{what}: longer than {MAX_NAME} bytes; cut")
+        else:
+            note(f"{what}: no NUL before its bytes end")
+        stop = min(len(b), MAX_NAME)
+    return b[:stop].decode("ascii", "replace")
+
+
+@dataclass(frozen=True)
+class Import:
+    dll: str
+    kind: str  # "import" | "delay"
+    iat: int | None  # RVA of the (delay) import address table; None when unknown
+    entries: tuple[tuple[str | None, int | None, int | None], ...]  # (name, ordinal, hint)
+
+
+@dataclass(frozen=True)
+class Export:
+    ordinal: int
+    name: str | None
+    rva: int
+    forwarder: str | None
+
+
+@dataclass(frozen=True)
+class _Desc:
+    """One DLL's row of either directory table, its address fields already as RVAs (None when unknown)."""
+
+    kind: str
+    what: str
+    name: int | None
+    lookup: int | None
+    iat: int | None
+
+
+def _rows(data: bytes, h: PeHeaders, rva: int, size: int, what: str, note: Note) -> tuple[list[bytes], int]:
+    """The rows of a directory table up to its zero row ([PE §Import Directory Table]: "The last directory entry is
+    empty (filled with null values)"; the delay-load table is "organized ... just as" it [PE §The Delay-Load
+    Directory Table]): at most MAX_DLLS rows, and how many there are (counted on past the cap)."""
+    rows: list[bytes] = []
+    total, zero, per = 0, bytes(size), _CHUNK // size
+    while True:
+        b = read(data, h, rva + size * total, size * per)
+        k = len(b) // size
+        for j in range(k):
+            row = b[size * j : size * (j + 1)]
+            if row == zero:
+                return rows, total
+            if len(rows) < MAX_DLLS:
+                rows.append(row)
+            total += 1
+        if k < per:
+            note(f"{what}: no zero entry before its bytes end")
+            return rows, total
+
+
+def _descriptors(data: bytes, h: PeHeaders, note: Note) -> tuple[list[_Desc], int]:
+    """The import directory's rows [PE §Import Directory Table] then the delay-load directory's [PE §The Delay-Load
+    Directory Table]; MAX_DLLS of both together, and the total."""
+    out: list[_Desc] = []
+    total = 0
+    dirs = dict(enumerate(h.directories))
+    rva, _ = dirs.get(IMPORT, (0, 0))
+    if rva:
+        rows, n = _rows(data, h, rva, 20, "import directory", note)
+        total += n
+        for i, b in enumerate(rows):
+            lookup, stamp, _, name, iat = struct.unpack_from("<5I", b)
+            what = f"import {i}"
+            if lookup == 0 and stamp == 0:
+                # [PE §Import Address Table]: "The structure and content of the import address table are identical
+                # to those of the import lookup table, until the file is bound"
+                lookup = iat
+            elif lookup == 0:
+                note(f"{what}: Import Lookup Table RVA is 0 and the entry is bound (Time/Date Stamp not 0): the "
+                     "import address table holds addresses, so no entry is read")  # fmt: skip
+                lookup = None
+            out.append(_Desc("import", what, name or None, lookup, iat or None))
+    rva, _ = dirs.get(DELAY_IMPORT, (0, 0))
+    if rva:
+        rows, n = _rows(data, h, rva, 32, "delay-load directory", note)
+        total += n
+        for i, b in enumerate(rows[: max(MAX_DLLS - len(out), 0)]):
+            attrs, name, _, iat, names = struct.unpack_from("<5I", b)
+            what = f"delay {i}"
+            # [PE §Attributes]: bit 0 is RvaBased; "All other bits are reserved and must be zero"
+            if attrs & ~1:
+                note(f"{what}: Attributes 0x{attrs:x}: the bits above bit 0 are reserved and must be zero")
+            fields = {"Name": name, "Delay Import Address Table": iat, "Delay Import Name Table": names}
+            if not attrs & 1:
+                # "When the bit is clear, the descriptor is the earlier form in which those fields are virtual
+                # addresses (pointers) rather than RVAs"
+                for k, va in fields.items():
+                    if va and va < h.image_base:
+                        note(f"{what}: {k} 0x{va:x} is a VA (RvaBased clear) below ImageBase 0x{h.image_base:x}")
+                    fields[k] = va - h.image_base if va >= h.image_base else 0
+            n_, a_, t_ = fields.values()
+            out.append(_Desc("delay", what, n_ or None, t_ or None, a_ or None))
+    return out, total
+
+
+def _lookup_word(h: PeHeaders, v: int, what: str, note: Note) -> tuple[bool, int]:
+    """[PE §Import Lookup Table]: (by ordinal, the ordinal or the Hint/Name Table RVA) of one entry."""
+    top = 63 if h.plus else 31
+    if v >> top & 1:
+        if v & ((1 << top) - 1) & ~0xFFFF:
+            note(f"{what}: bits {top - 1}-15 must be 0 in an import by ordinal")
+        return True, v & 0xFFFF
+    if h.plus and v >> 31:
+        note(f"{what}: bits 62-31 must be zero in an import by name")
+    return False, v & 0x7FFFFFFF
+
+
+def _count_words(data: bytes, h: PeHeaders, starts: list[int], w: int) -> dict[int, int]:
+    """For each start RVA, the number of w-byte words before the first zero one ([PE §Import Lookup Table]: "The last
+    entry is set to zero (NULL)") or before the bytes end. Counted from the highest start down, each stopping at the
+    start above it in the same alignment class, so shared tables are read once, not once a DLL."""
+    out: dict[int, int] = {}
+    above: dict[int, int] = {}
+    for x in sorted(set(starts), reverse=True):
+        y = above.get(x % w)
+        n, r = 0, x
+        while True:
+            if y is not None and r >= y:
+                n += out[y]
+                break
+            want = _CHUNK if y is None else min(_CHUNK, y - r)
+            b = read(data, h, r, want)
+            k = len(b) // w
+            words = memoryview(b[: k * w]).cast("Q" if w == 8 else "I").tolist()
+            if 0 in words:
+                n += words.index(0)
+                break
+            n += k
+            if len(b) < want:
+                break
+            r += want
+        out[x] = n
+        above[x % w] = x
+    return out
+
+
+def imports(data: bytes, h: PeHeaders, note: Note, limits: Limits) -> list[Import]:
+    """The import tables by DLL [PE §The .idata Section] and the delay-load ones [PE §Delay-Load Import Tables (Image
+    Only)]. Caps: MAX_DLLS DLLs and MAX_IMPORT_ENTRIES entries in all, each recorded in `limits` with its total."""
+    descs, n_dlls = _descriptors(data, h, note)
+    if n_dlls > len(descs):
+        limits.append({"what": "import_dlls", "shown": len(descs), "total": n_dlls})
+    w = 8 if h.plus else 4
+    out: list[Import] = []
+    shown = 0
+    rest: list[int] = []  # where counting goes on past the cap
+    for d in descs:
+        dll = "" if d.name is None else _string(data, h, d.name, f"{d.what}: Name", note) or ""
+        if d.name is None and d.kind == "import":
+            note(f"{d.what}: Name RVA is 0")
+        entries: list[tuple[str | None, int | None, int | None]] = []
+        r = d.lookup
+        while r is not None:
+            if shown == MAX_IMPORT_ENTRIES:
+                rest.append(r)
+                break
+            b = read(data, h, r, w)
+            if len(b) < w:
+                note(f"{d.what}: the lookup table has no zero entry before its bytes end")
+                break
+            v = int.from_bytes(b, "little")
+            if v == 0:
+                break
+            what = f"{d.what}: entry {len(entries)}"
+            by_ordinal, x = _lookup_word(h, v, what, note)
+            if by_ordinal:
+                entries.append((None, x, None))
+            else:
+                # [PE §Hint/Name Table]: a 2-byte Hint, then the Name
+                hint = read(data, h, x, 2)
+                if len(hint) < 2:
+                    _past_image(h, x, what, note)
+                    note(f"{what}: Hint/Name RVA 0x{x:x} has no byte in the image")
+                    entries.append((None, None, None))
+                else:
+                    entries.append((_string(data, h, x + 2, what, note), None, int.from_bytes(hint, "little")))
+            shown += 1
+            r += w
+        out.append(Import(dll, d.kind, d.iat, tuple(entries)))
+    if rest:
+        counts = _count_words(data, h, rest, w)
+        limits.append({"what": "import_entries", "shown": shown, "total": shown + sum(counts[x] for x in rest)})
+    return out
+
+
+def exports(data: bytes, h: PeHeaders, note: Note, limits: Limits) -> list[Export]:
+    """The export table by ordinal [PE §The .edata Section (Image Only)]: one row an address table entry, one more
+    for each further name it has. Cap: MAX_EXPORTS rows, recorded in `limits` with the total."""
+    dirs = dict(enumerate(h.directories))
+    lo, size = dirs.get(EXPORT, (0, 0))
+    if not lo:
+        return []
+    # [PE §Export Directory Table]
+    b = read(data, h, lo, 40)
+    if len(b) < 40:
+        note(f"export directory: RVA 0x{lo:x} has no 40 bytes in the image")
+        return []
+    flags, _, _, _, _, base, n_eat, n_names, eat, npt, ot = struct.unpack("<IIHHIIIIIII", b)
+    if flags:
+        note(f"export directory: Export Flags 0x{flags:x}: reserved, must be 0")
+    # [PE §Export Name Pointer Table], [PE §Export Ordinal Table]: parallel arrays, by position
+    names: dict[int, list[str]] = {}
+    shown_names = min(n_names, MAX_EXPORTS)
+    if n_names > MAX_EXPORTS:
+        limits.append({"what": "export_names", "shown": MAX_EXPORTS, "total": n_names})
+    ptrs = read(data, h, npt, 4 * shown_names)
+    ords = read(data, h, ot, 2 * shown_names)
+    if len(ptrs) < 4 * shown_names:
+        note(f"export name pointer table: {len(ptrs) // 4} of {n_names} entries have bytes in the image")
+    if len(ords) < 2 * shown_names:
+        note(f"export ordinal table: {len(ords) // 2} of {n_names} entries have bytes in the image")
+    for i in range(min(len(ptrs) // 4, len(ords) // 2)):
+        (p,) = struct.unpack_from("<I", ptrs, 4 * i)
+        (o,) = struct.unpack_from("<H", ords, 2 * i)
+        if o >= n_eat:
+            note(f"export name {i}: ordinal table entry {o} is not an index into the export address table ({n_eat} "
+                 "entries)")  # fmt: skip
+            continue
+        name = _string(data, h, p, f"export name {i}", note)
+        if name is not None:
+            names.setdefault(o, []).append(name)
+    total = n_eat + sum(len(v) - 1 for v in names.values())
+    out: list[Export] = []
+    for i in range(min(n_eat, MAX_EXPORTS)):
+        e = read(data, h, eat + 4 * i, 4)
+        if len(e) < 4:
+            note(f"Export Address Table: entry {i} at RVA 0x{eat + 4 * i:x} has no byte in the image")
+            return out
+        v = int.from_bytes(e, "little")
+        fwd = None
+        # [PE §Export Address Table]: an address inside the export directory's range is a forwarder RVA, a
+        # "null-terminated ASCII string ... within the range that is given by the export table data directory entry"
+        if lo <= v < lo + size:
+            fwd = _string(data, h, v, f"export {i}: forwarder", note, end=lo + size)
+            fwd = "" if fwd is None else fwd
+        # [PE §Export Ordinal Table]: "biased_ordinal = ordinal + OrdinalBase"
+        for name in names.get(i) or [None]:
+            if len(out) == MAX_EXPORTS:
+                limits.append({"what": "exports", "shown": len(out), "total": total})
+                return out
+            out.append(Export(base + i, name, v, fwd))
+    if total > len(out) and n_eat > MAX_EXPORTS:
+        limits.append({"what": "exports", "shown": len(out), "total": total})
+    return out
