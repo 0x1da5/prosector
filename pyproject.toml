@@ -48,7 +48,7 @@ include = ["src", "tests", "tools/format-inspector/src", "tools/format-inspector
 # tests/ builds its ELFs with the disassembler's test helper, and the disassembler's tests their PEs with
 # format-inspector's (each conftest.py puts it on the path)
 executionEnvironments = [
-  { root = "tests", extraPaths = ["tools/disassembler/tests"] },
+  { root = "tests", extraPaths = ["tools/disassembler/tests", "tools/format-inspector/tests"] },
   { root = "tools/disassembler/tests", extraPaths = ["tools/format-inspector/tests"] },
   { root = "." },
 ]

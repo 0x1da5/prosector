@@ -128,7 +128,7 @@ def _byte_prefix(data: bytes) -> dict[str, Any]:
 def report(data: bytes, name: str, lines: int | None = None, time_s: float | None = None) -> str:
     """The page for the file `data` (shown as `name`). Same bytes, name and caps: the same page."""
     js, css = bundle()
-    model = layout(data)
+    model = layout(data, 2)  # the page's own UI reads the second schema for every file
     walk = disassemble(data, model, Caps(time_s=time_s))
     digests, found = hashes(data), strings(data, time_s)
     prefix = _byte_prefix(data)
