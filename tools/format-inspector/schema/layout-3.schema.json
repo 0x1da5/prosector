@@ -541,6 +541,41 @@
               "type": "null"
             }
           ]
+        },
+        "thread_states": {
+          "type": "array",
+          "description": "each flavor / count / state triple of LC_THREAD and LC_UNIXTHREAD, in order; pc when the state is the CPU type's",
+          "items": {
+            "type": "object",
+            "required": [
+              "cmd",
+              "flavor",
+              "count",
+              "pc"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string"
+              },
+              "flavor": {
+                "$ref": "#/$defs/hex"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pc": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/hex"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
         }
       }
     },
