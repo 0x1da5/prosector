@@ -330,3 +330,26 @@ def test_trie_costs_about_its_size() -> None:
     # edges past the trie: one error each, listed up to the cap
     m = with_trie(fan([0x1FFFFF] * (255 * 255)))
     assert has(m, "past the trie") and has(m, "more errors not listed") and len(m["errors"]) <= 201
+
+
+def test_common_symbols_are_not_imports() -> None:
+    """[nlist.h]: "Common symbols are represented by undefined (N_UNDF) external (N_EXT) types who's values (n_value)
+    are non-zero", n_desc holding GET_COMM_ALIGN, not a library ordinal (Ruling U)."""
+    g = G64
+    strs, idx = mg.strtab(["_c", "_f"])
+    table = g.nlist(idx[0], UNDEF, 0, 3 << 8, 64) + g.nlist(idx[1], UNDEF, 0, mg.ordinal_desc(1))
+    cmds = [g.dylib("a"), g.symtab(LE, 2, LE + len(table), len(strs))]
+    m = valid(layout(mg.with_linkedit(g, cmds, table + strs)))
+    assert m["imports"] == [lib("a", "import", entry("_f"))]
+    assert not has(m, "names no library")
+
+
+def test_trie_node_too_big_keeps_its_siblings() -> None:
+    """[loader.h] the export trie: a node whose exported-info size passes the end of the trie is an error for that
+    node only; the bytes after its size stay free, so a sibling node there is still read."""
+    start = len(mg.node(None, [(b"a", 0x10), (b"b", 0x10)]))
+    bad = mg.uleb(0x7000) + b"\x00"
+    good = mg.node(mg.regular(0x20), [])
+    m = with_trie(mg.node(None, [(b"a", start), (b"b", start + len(bad))]) + bad + good)
+    assert m["exports"] == [export("b", 0x20)]
+    assert m["errors"] == [f"export trie: node 0x{start:x}: exported info of 0x7000 bytes passes the end of the trie"]

@@ -683,6 +683,7 @@ def imports(data: bytes, h: MachO, note: Errors, limits: list[dict[str, Any]], b
             spent = True
             continue
         libs.append({"dll": name or "", "kind": kind, "iat": None, "entries": []})
+    real = list(libs)  # the libraries by ordinal (1 is real[0]); the special entries follow them in `libs`
     if n_libs > MAX_DLLS:
         limits.append({"what": "import_dlls", "shown": MAX_DLLS, "total": n_libs})
     if spent:
@@ -711,7 +712,7 @@ def imports(data: bytes, h: MachO, note: Errors, limits: list[dict[str, Any]], b
             # [nlist.h DYNAMIC_LOOKUP_ORDINAL]: "it is legal for existing binaries ... to have 0xfe (254) dynamic
             # libraries. In this case the ordinal value 0xfe (254) must be treated as a library ordinal"
             if 1 <= ordinal <= min(n_libs, MAX_LIBRARY_ORDINAL) or (ordinal == DYNAMIC_LOOKUP_ORDINAL <= n_libs):
-                dll = None if ordinal > len(libs) else libs[ordinal - 1]
+                dll = None if ordinal > len(real) else real[ordinal - 1]
                 key = ""
             elif ordinal in _SPECIAL:
                 dll, key = None, _SPECIAL[ordinal]
@@ -744,7 +745,7 @@ def imports(data: bytes, h: MachO, note: Errors, limits: list[dict[str, Any]], b
 
 
 def _undefined(data: bytes, h: MachO, note: Errors) -> Iterator[tuple[int, int, int]]:
-    """The undefined external symbols [nlist.h N_UNDF with N_EXT; not N_STAB] as (index, n_strx, n_desc), from the
+    """The undefined external symbols [nlist.h N_UNDF with N_EXT and n_value 0; not N_STAB] as (index, n_strx, n_desc), from the
     symbol table [loader.h struct symtab_command], within the dysymtab's undefined range when there is one [loader.h
     struct dysymtab_command iundefsym, nundefsym]."""
     st = h.symtab
@@ -765,8 +766,10 @@ def _undefined(data: bytes, h: MachO, note: Errors) -> Iterator[tuple[int, int, 
         hi = max(fit, lo)
     fmt = h.endian + ("IBBHQ" if h.bits == 64 else "IBBHI")
     view = memoryview(data)[st.symoff + lo * nl : st.symoff + hi * nl]
-    for i, (strx, n_type, _, desc, _) in enumerate(struct.iter_unpack(fmt, view), lo):
-        if not n_type & N_STAB and n_type & N_TYPE == N_UNDF and n_type & N_EXT:
+    for i, (strx, n_type, _, desc, value) in enumerate(struct.iter_unpack(fmt, view), lo):
+        # [nlist.h] "Common symbols are represented by undefined (N_UNDF) external (N_EXT) types who's values
+        # (n_value) are non-zero", their n_desc holding GET_COMM_ALIGN, not a library ordinal: not imports (Ruling U)
+        if not n_type & N_STAB and n_type & N_TYPE == N_UNDF and n_type & N_EXT and value == 0:
             yield i, strx, desc
 
 
@@ -787,8 +790,8 @@ def _symbol_name(data: bytes, h: MachO, i: int, strx: int, note: Errors) -> str 
     return data[start : end if stop == -1 else stop].decode("utf-8", "replace")
 
 
-def _uleb(b: bytes, p: int, end: int) -> tuple[int, int] | str:
-    """A uleb128 at `p` before `end`: (value, the offset after it), or why not."""
+def _uleb(b: bytes, p: int, end: int) -> tuple[int | str, int]:
+    """A uleb128 at `p` before `end`: (its value, or why there is none; the offset after the last byte read)."""
     v = shift = 0
     while p < end:
         x = b[p]
@@ -796,10 +799,10 @@ def _uleb(b: bytes, p: int, end: int) -> tuple[int, int] | str:
         v |= (x & 0x7F) << shift
         shift += 7
         if v >> 64 or (x & 0x80 and shift >= 70):
-            return "is longer than 64 bits"
+            return "is longer than 64 bits", p
         if not x & 0x80:
             return v, p
-    return "runs past the end of its bytes"
+    return "runs past the end of its bytes", p
 
 
 class _Stop(Exception):
@@ -829,11 +832,12 @@ class _Trie:
         self.at = q
 
     def _uleb(self, p: int, what: str) -> int:
-        r = _uleb(self.b, p, self.n)
-        if isinstance(r, str):
-            raise _Stop(f"{what} (uleb128 at 0x{p:x}) {r}", min(p + 11, self.n))
-        self._free(p, r[1])
-        return r[0]
+        """A uleb128 at `p` in bytes no other node took; `at` moves past it."""
+        v, q = _uleb(self.b, p, self.n)
+        self._free(p, q)
+        if isinstance(v, str):
+            raise _Stop(f"{what} (uleb128 at 0x{p:x}) {v}", q)
+        return v
 
     def _cstr(self, p: int, what: str) -> int:
         """The offset of the NUL ending a string at `p`, before the end and before any byte taken; scanned in growing
@@ -861,19 +865,16 @@ class _Trie:
                 "its offset is in bytes already read for a node (a cycle, or nodes reached twice or overlapping)", off
             )
         # "Nodes for a symbol start with a uleb128 that is the length of the exported symbol information"
-        r = _uleb(b, off, n)
-        if isinstance(r, str):
-            raise _Stop(f"uleb128 at 0x{off:x} {r}", min(off + 11, n))
-        size, p = r
-        self._free(off, p)
-        if size > n - p:
-            raise _Stop(f"exported info of 0x{size:x} bytes passes the end of the trie", n)
+        size = self._uleb(off, "the exported info's size")
+        p = self.at
+        if size > n - p:  # only the size was read: the bytes after it stay free for other nodes
+            raise _Stop(f"exported info of 0x{size:x} bytes passes the end of the trie", p)
         self._free(p, p + size)
         info = (p, p + size) if size else None
         p += size
         # "a byte of how many edges (0-255) that this node has leaving it"
         if p >= n:
-            raise _Stop("the edge count passes the end of the trie", n)
+            raise _Stop("the edge count passes the end of the trie", p)
         self._free(p, p + 1)
         count = b[p]
         p += 1
@@ -974,11 +975,10 @@ def _export(
     for EXPORT_SYMBOL_FLAGS_STUB_AND_RESOLVER "two uleb128s: the stub offset and the resolver offset"."""
     p, end = info
     vals: list[int] = []
-    r = _uleb(b, p, end)
-    if isinstance(r, str):
-        say(f"{where}: flags uleb128 {r}")
+    flags, p = _uleb(b, p, end)
+    if isinstance(flags, str):
+        say(f"{where}: flags uleb128 {flags}")
         return None
-    flags, p = r
     if flags & ~_EXPORT_FLAGS:
         say(f"{where}: flags 0x{flags:x} has bits loader.h does not name")
     kind = _EXPORT_KINDS.get(flags & EXPORT_KIND_MASK)
@@ -986,11 +986,10 @@ def _export(
         say(f"{where}: kind {flags & EXPORT_KIND_MASK} is not one loader.h names")
     want = 2 if flags & (EXPORT_REEXPORT | EXPORT_STUB_AND_RESOLVER) == EXPORT_STUB_AND_RESOLVER else 1
     for _ in range(want):
-        r = _uleb(b, p, end)
-        if isinstance(r, str):
-            say(f"{where}: exported info uleb128 {r}")
+        v, p = _uleb(b, p, end)
+        if isinstance(v, str):
+            say(f"{where}: exported info uleb128 {v}")
             return None
-        v, p = r
         vals.append(v)
     row: dict[str, Any] = {"ordinal": None, "name": name, "rva": hexs(vals[0]), "forwarder": None}
     if flags & EXPORT_REEXPORT:
@@ -999,7 +998,7 @@ def _export(
             say(f"{where}: re-export name has no NUL in the exported info")
             q = end
         other = b[p : min(q, p + MAX_NAME)].decode("utf-8", "replace")
-        row["rva"] = hexs(0)
+        row["rva"] = hexs(0)  # prosector's choice: loader.h gives a re-export no offset, and `rva` is required
         row["forwarder"] = f"{vals[0]}:{other or name}"
     elif want == 2:
         row["resolver"] = hexs(vals[1])

@@ -30,7 +30,10 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
   optional `weak` on an import entry, and any string as an import's `dll` (a Mach-O file also uses `(self)`,
   `(dynamic lookup)`, `(executable)`, `(flat)`); an export's `ordinal` may be null, with the optional `resolver` and
   `kind` (`regular`, `thread_local`, `absolute`); the optional objects `macho` and `slices` (a universal file's
-  members, each with its own `layout` model). A Mach-O model has no `page_size`.
+  members, each with its own `layout` model). A Mach-O model has no `page_size`. A Mach-O re-export (its
+  `forwarder` is `<ordinal>:<name>`) has `rva` `0x0`: loader.h gives it no offset, and `rva` is required. The
+  `export_trie_nodes` entry of `limits` counts, as its `total`, the node references found in the nodes walked: a
+  lower bound on the trie's nodes.
 - `listing@3` is `listing@2` plus: `format` values `macho` and `macho-fat`; the walk root kind `thread`; the optional
   `slices` (one listing per member of a universal file, which has no blocks or roots of its own).
 - The instruction listing (`--tsv`, `disassemble().tsv`: one tab-separated line per instruction, its columns in the
