@@ -120,10 +120,13 @@ def layout(data: bytes, schema: int | None = None) -> dict[str, Any]:
     return m
 
 
-def member(model: dict[str, Any], n: int) -> dict[str, Any]:
-    """Member `n`'s own model, from the model of a universal file [fat.h struct fat_arch] (offsets from the member's
-    first byte: the model of its bytes alone). ValueError, saying why, when the file is not universal, there is no
-    member `n` among those read, or member `n` is not read."""
+def member(data: bytes, n: int, model: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Member `n`'s own model: its bytes [fat.h struct fat_arch] "file offset to this object file" read alone, as a
+    separate file (offsets from its first byte, its own table-text budget), so it equals `layout(member bytes)`. The
+    container's `slices[n].layout` shares one budget with the other members and may list less. `model` is the
+    file's layout model when it is already made. ValueError, saying why, when the file is not universal, there is
+    no member `n` among those read, or member `n` is not read."""
+    model = layout(data) if model is None else model
     if model.get("format") != "macho-fat":
         raise ValueError(f"slice {n}: the file is not a universal file")
     slices: list[dict[str, Any]] = model.get("slices") or []
@@ -134,7 +137,7 @@ def member(model: dict[str, Any], n: int) -> dict[str, Any]:
     s = slices[n]
     if s.get("layout") is None:
         raise ValueError(f"slice {n} is not read: {s.get('reason') or 'no reason given'}")
-    return s["layout"]
+    return macho.layout_thin(data[s["offset"] : s["offset"] + s["size"]], pe.Budget())
 
 
 def _elf_layout(data: bytes) -> dict[str, Any]:

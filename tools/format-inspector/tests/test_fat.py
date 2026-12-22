@@ -344,22 +344,22 @@ def test_a_member_model_has_no_slices() -> None:
 
 
 def test_member_n_and_the_cli_slice(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """[fat.h struct fat_arch]: `member(model, N)` is member N's own model (the model of its bytes alone); `layout
+    """[fat.h struct fat_arch]: `member(data, N)` is member N's own model (the model of its bytes alone); `layout
     --slice N` prints it. No member N, a member not read, or a file that is not universal: ValueError, exit 2."""
     from format_inspector import member
     from format_inspector.__main__ import main
 
     data = mg.universal([X64, A64, b"\0" * 64])
     m = layout(data)
-    assert member(m, 1) == layout(A64)
+    assert member(data, 1, m) == member(data, 1) == layout(A64)
     with pytest.raises(ValueError, match="slice 3 is out of range: 3 of 3 members read"):
-        member(m, 3)
+        member(data, 3, m)
     with pytest.raises(ValueError, match="slice -1 is out of range"):
-        member(m, -1)
+        member(data, -1, m)
     with pytest.raises(ValueError, match="slice 2 is not read: "):
-        member(m, 2)
+        member(data, 2, m)
     with pytest.raises(ValueError, match="slice 0: the file is not a universal file"):
-        member(layout(X64), 0)
+        member(X64, 0)
     p = tmp_path / "fat"
     p.write_bytes(data)
     assert main(["layout", "--slice", "1", str(p)]) == 0
@@ -367,3 +367,44 @@ def test_member_n_and_the_cli_slice(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert out == json.dumps(layout(A64), sort_keys=True, indent=2) + "\n"
     assert main(["layout", "--slice", "3", str(p)]) == 2
     assert "slice 3 is out of range" in capsys.readouterr().err
+
+
+def test_member_n_is_read_alone_with_its_own_budget(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """[fat.h struct fat_arch] "file offset to this object file": member N read alone (`member`, `layout --slice N`)
+    is the model of its bytes as a separate file, with its own table-text budget. The container's `slices` share one
+    budget: an earlier member that spends it leaves a later member's exports out there, not in the member alone."""
+    from format_inspector import member
+    from format_inspector.__main__ import main
+
+    blob = mg.wide_trie()
+    big = mg.with_linkedit(mg.G(), [mg.G().linkedit(mg.LC_DYLD_EXPORTS_TRIE, 0x4000, len(blob))], blob)
+    small_trie = mg.trie({"_f": mg.regular(0xF04)})
+    small = mg.with_linkedit(mg.G(), [mg.G().linkedit(mg.LC_DYLD_EXPORTS_TRIE, 0x4000, len(small_trie))], small_trie,
+                             cputype=mg.CPU_ARM64, cpusubtype=0)  # fmt: skip
+    data = mg.universal([big, small])
+    m = valid(layout(data))
+    assert any(x["what"] == "table_text" for x in m["slices"][0]["layout"]["limits"])
+    shared = m["slices"][1]["layout"]
+    assert shared["exports"] == [] and {"what": "table_text", "shown": 0, "total": 1} in shared["limits"]
+    alone = member(data, 1, m)
+    assert alone == member(data, 1) == layout(small)
+    assert [e["name"] for e in alone["exports"]] == ["_f"] and alone["limits"] == []
+    p = tmp_path / "fat"
+    p.write_bytes(data)
+    assert main(["layout", "--slice", "1", str(p)]) == 0
+    assert json.loads(capsys.readouterr().out) == layout(small)
+
+
+def test_table_and_member_header_disagree() -> None:
+    """[fat.h struct fat_arch] cputype/cpusubtype and [loader.h struct mach_header] cputype/cpusubtype name the same
+    machine; when they differ the container's `errors` quotes both. The capability bits that machine.h's
+    CPU_SUBTYPE_MASK ("mask for feature flags") covers are left out of the comparison."""
+    data = mg.universal([X64, A64])
+    m = valid(layout(patched(data, 1, cputype=mg.CPU_X86_64, cpusubtype=3)))
+    assert m["errors"] == ["slice 1: the universal table says cputype 0x1000007/cpusubtype 0x3; the member's header"
+                           " says 0x100000c/0x0"]  # fmt: skip
+    m = valid(layout(patched(data, 0, cpusubtype=4)))
+    assert m["errors"] == ["slice 0: the universal table says cputype 0x1000007/cpusubtype 0x4; the member's header"
+                           " says 0x1000007/0x3"]  # fmt: skip
+    assert valid(layout(patched(data, 0, cpusubtype=0x80000003)))["errors"] == []  # CPU_SUBTYPE_LIB64: masked
+    assert valid(layout(data))["errors"] == []

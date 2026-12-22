@@ -113,6 +113,12 @@ def layout_fat(data: bytes) -> dict[str, Any]:
             elif not macho.is_macho(member):
                 reason = "the member does not start with a Mach-O header"
             else:
+                hcpu, hsub = macho.header_cpu(member) or (cpu, sub)
+                # [fat.h struct fat_arch] cputype/cpusubtype, [loader.h struct mach_header] cputype/cpusubtype: the
+                # same machine; [machine.h CPU_SUBTYPE_MASK] "mask for feature flags": those bits not compared
+                if hcpu != cpu or (hsub ^ sub) & ~macho.CPU_SUBTYPE_MASK & 0xFFFFFFFF:
+                    errs.add(f"{name}: the universal table says cputype 0x{cpu:x}/cpusubtype 0x{sub:x}; the member's "
+                             f"header says 0x{hcpu:x}/0x{hsub:x}")  # fmt: skip
                 layout, reason = macho.layout_thin(member, budget), None
         for field, v in (("offset", off), ("size", size)):
             if v > MAX_JSON_INT:

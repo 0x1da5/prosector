@@ -211,6 +211,15 @@ def test_trie_kinds_reexport_and_resolver() -> None:
     ]  # fmt: skip
 
 
+def test_reexport_name_longer_than_256_bytes_is_cut_with_an_error() -> None:
+    """[loader.h EXPORT_SYMBOL_FLAGS_REEXPORT]: the re-export's "zero terminated UTF8 string" is read up to 256 bytes,
+    as every other name; a longer one is cut and an error says so."""
+    m = with_trie(mg.trie({"_r": mg.reexport(1, "y" * 300)}))
+    assert m["exports"] == [export("_r", 0, "1:" + "y" * 256)]
+    assert has(m, "export trie", "re-export name is longer than 256 bytes; cut")
+    assert with_trie(mg.trie({"_r": mg.reexport(1, "y" * 256)}))["errors"] == []
+
+
 def test_mh_object_has_no_exports() -> None:
     """[loader.h MH_OBJECT]: the header is "not part of the segment", so there is no header address to count from."""
     blob = mg.trie({"_f": mg.regular(1)})

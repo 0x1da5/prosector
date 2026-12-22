@@ -332,6 +332,12 @@ def trie(exports: dict[str, bytes]) -> bytes:
         offs = new
 
 
+def wide_trie(n: int = 13_000) -> bytes:
+    """A trie of `n` regular exports at offset 0xf04 whose 246-character names (3.2 M characters for 13,000) spend
+    more than the whole table-text budget (pe.MAX_TABLE_TEXT, 3 Mi characters)."""
+    return trie({"_" + "x" * 240 + f"{i:05d}": regular(0xF04) for i in range(n)})
+
+
 def with_linkedit(g: G, more: list[bytes], blob: bytes, at: int = 0x4000, **kw: Any) -> bytes:
     """`minimal()` with `more` load commands and `blob` placed in __LINKEDIT at `at`."""
     data = bytearray(minimal(g, more=more, **kw))

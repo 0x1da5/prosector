@@ -385,6 +385,16 @@ def is_macho(data: bytes) -> bool:
     return data[:4] in MAGICS
 
 
+def header_cpu(data: bytes) -> tuple[int, int] | None:
+    """[loader.h struct mach_header]: cputype and cpusubtype, in the header's byte order; None when there is no
+    Mach-O magic or the fields are cut off."""
+    word = int.from_bytes(data[:4], "little")
+    if len(data) < 12 or word not in _MAGICS:
+        return None
+    cpu, sub = struct.unpack_from("<II" if _MAGICS[word][1] else ">II", data, 4)
+    return cpu, sub
+
+
 def arch_name(cputype: int, cpusubtype: int) -> str:
     """x86, x86_64, arm64, arm64e, arm64_32, arm, ppc, ppc64, else the CPU type in hex [machine.h CPU_TYPE_*,
     CPU_SUBTYPE_ARM64E under CPU_SUBTYPE_MASK]."""
@@ -1006,6 +1016,8 @@ def _export(
         if q == -1:
             say(f"{where}: re-export name has no NUL in the exported info")
             q = end
+        if q - p > MAX_NAME:
+            say(f"{where}: re-export name is longer than {MAX_NAME} bytes; cut")
         other = b[p : min(q, p + MAX_NAME)].decode("utf-8", "replace")
         row["rva"] = hexs(0)  # prosector's choice: loader.h gives a re-export no offset, and `rva` is required
         row["forwarder"] = f"{vals[0]}:{other or name}"

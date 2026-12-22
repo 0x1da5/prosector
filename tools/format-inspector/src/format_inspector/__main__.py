@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     model = layout(data, args.schema)
     if args.slice is not None:
         try:
-            model = member(model, args.slice)
+            model = member(data, args.slice, model)
         except ValueError as e:  # not universal, no member N, or member N not read
             print(f"format_inspector: {e}", file=sys.stderr)
             return 2
