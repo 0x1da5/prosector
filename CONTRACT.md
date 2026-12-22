@@ -33,6 +33,9 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
   members, each with its own `layout` model, which has no `slices`). A Mach-O model has no `page_size`.
   A file starting with a universal magic is read as one only when its arch table fits in the file and one of the
   first 16 entries (the members read) holds a Mach-O header; otherwise it is not recognised, with the reason.
+  A Mach-O re-export (its `forwarder` is `<ordinal>:<name>`) has `rva` `0x0`: loader.h gives it no offset, and `rva` is required. The
+  `export_trie_nodes` entry of `limits` counts, as its `total`, the node references found in the nodes walked: a
+  lower bound on the trie's nodes.
 - `listing@3` is `listing@2` plus: `format` values `macho` and `macho-fat`; the walk root kind `thread`; the optional
   `slices` (one listing per member of a universal file, which has no blocks or roots of its own; a member's listing
   has no `slices`).

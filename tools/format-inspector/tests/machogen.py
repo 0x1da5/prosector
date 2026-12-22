@@ -24,6 +24,23 @@ LC_SEGMENT, LC_SYMTAB, LC_THREAD, LC_UNIXTHREAD, LC_DYSYMTAB = 0x1, 0x2, 0x4, 0x
 LC_SEGMENT_64, LC_CODE_SIGNATURE, LC_ENCRYPTION_INFO, LC_DYLD_INFO_ONLY = 0x19, 0x1D, 0x21, 0x80000022
 LC_FUNCTION_STARTS, LC_MAIN, LC_ENCRYPTION_INFO_64, LC_UUID = 0x26, 0x80000028, 0x2C, 0x1B
 LC_DYLD_EXPORTS_TRIE, LC_DYLD_CHAINED_FIXUPS, LC_FILESET_ENTRY = 0x80000033, 0x80000034, 0x80000035
+LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_LAZY_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB = (
+    0xC,
+    0x80000018,
+    0x8000001F,
+    0x20,
+    0x80000023,
+)
+# [nlist.h N_STAB, N_EXT, N_UNDF, N_SECT, N_WEAK_REF]
+N_STAB, N_EXT, N_UNDF, N_SECT, N_WEAK_REF = 0xE0, 0x01, 0x0, 0xE, 0x0040
+# [loader.h EXPORT_SYMBOL_FLAGS_*]
+EXPORT_THREAD_LOCAL, EXPORT_ABSOLUTE, EXPORT_WEAK_DEFINITION, EXPORT_REEXPORT, EXPORT_STUB_AND_RESOLVER = (
+    0x01,
+    0x02,
+    0x04,
+    0x08,
+    0x10,
+)
 # [loader.h S_* section types and attributes]
 S_REGULAR, S_ZEROFILL, S_GB_ZEROFILL, S_THREAD_LOCAL_ZEROFILL = 0x0, 0x1, 0xC, 0x12
 S_ATTR_PURE_INSTRUCTIONS, S_ATTR_SOME_INSTRUCTIONS = 0x80000000, 0x400
@@ -97,6 +114,15 @@ class G:
     def linkedit(self, cmd: int, dataoff: int, datasize: int) -> bytes:
         """[loader.h struct linkedit_data_command]."""
         return self.cmd(cmd, self.pack("II", dataoff, datasize))
+
+    def dylib(self, name: str, cmd: int = LC_LOAD_DYLIB) -> bytes:
+        """[loader.h struct dylib_command]: struct dylib (name lc_str, timestamp, current and compatibility version),
+        the name after the 24-byte structure."""
+        return self.cmd(cmd, self.pack("IIII", 24, 2, 0x10000, 0x10000) + name.encode() + b"\0")
+
+    def nlist(self, strx: int, n_type: int, n_sect: int = 0, n_desc: int = 0, n_value: int = 0) -> bytes:
+        """[nlist.h struct nlist / struct nlist_64]: n_strx, n_type, n_sect, n_desc, n_value."""
+        return self.pack(f"IBBH{self.w}", strx, n_type, n_sect, n_desc, n_value)
 
     def main(self, entryoff: int, stacksize: int = 0) -> bytes:
         """[loader.h struct entry_point_command]."""
@@ -218,3 +244,98 @@ def universal(members: list[bytes], magic64: bool = False, *, align: int = 12, n
         pos += len(mb)
     n = len(members) if nfat_arch is None else nfat_arch
     return struct.pack(">II", FAT_MAGIC_64 if magic64 else FAT_MAGIC, n) + table + bytes(body)
+
+
+def strtab(names: list[str]) -> tuple[bytes, list[int]]:
+    """A string table (a NUL first, so index 0 is "" as nlist.h states) and each name's index."""
+    out, idx = bytearray(b"\0"), []
+    for n in names:
+        idx.append(len(out))
+        out += n.encode() + b"\0"
+    return bytes(out), idx
+
+
+def ordinal_desc(ordinal: int, flags: int = 0) -> int:
+    """[nlist.h SET_LIBRARY_ORDINAL]: the library ordinal in the high 8 bits of n_desc."""
+    return (ordinal & 0xFF) << 8 | flags
+
+
+# --- the export trie [loader.h struct dyld_info_command, the comment on export_off] ---------------------------------
+
+
+def uleb(n: int) -> bytes:
+    out = bytearray()
+    while True:
+        b, n = n & 0x7F, n >> 7
+        out.append(b | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def regular(offset: int, flags: int = 0) -> bytes:
+    """Exported info: flags, then the offset of the content from the mach_header."""
+    return uleb(flags) + uleb(offset)
+
+
+def reexport(ordinal: int, name: str = "", flags: int = 0) -> bytes:
+    """Exported info of EXPORT_SYMBOL_FLAGS_REEXPORT: flags, the library ordinal, a NUL-ended name."""
+    return uleb(EXPORT_REEXPORT | flags) + uleb(ordinal) + name.encode() + b"\0"
+
+
+def stub_resolver(stub: int, resolver: int) -> bytes:
+    """Exported info of EXPORT_SYMBOL_FLAGS_STUB_AND_RESOLVER: flags, the stub offset, the resolver offset."""
+    return uleb(EXPORT_STUB_AND_RESOLVER) + uleb(stub) + uleb(resolver)
+
+
+def node(info: bytes | None, edges: list[tuple[bytes, int]]) -> bytes:
+    """One trie node: the uleb128 size of the exported info (0 when none), the info, the edge count byte, then each
+    edge's NUL-ended label and the uleb128 offset of its node from the start of the trie."""
+    head = uleb(len(info)) + info if info else b"\0"
+    return head + bytes([len(edges)]) + b"".join(lbl + b"\0" + uleb(off) for lbl, off in edges)
+
+
+def trie(exports: dict[str, bytes]) -> bytes:
+    """A trie of `exports` (name -> exported info) sharing common prefixes, the start node first."""
+    tree: dict[str, Any] = {"info": None, "kids": {}}
+    for name, info in exports.items():  # a node a character, then chains merged
+        t = tree
+        for ch in name:
+            t = t["kids"].setdefault(ch, {"info": None, "kids": {}})
+        t["info"] = info
+
+    def squash(t: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        out = []
+        for lbl, k in sorted(t["kids"].items()):
+            while k["info"] is None and len(k["kids"]) == 1:
+                ((c, k2),) = k["kids"].items()
+                lbl, k = lbl + c, k2
+            out.append((lbl, k))
+            k["edges"] = squash(k)
+        return out
+
+    tree["edges"] = squash(tree)
+    order: list[dict[str, Any]] = []
+    todo = [tree]
+    while todo:
+        t = todo.pop(0)
+        order.append(t)
+        todo += [k for _, k in t["edges"]]
+    offs = {id(t): 0 for t in order}
+    while True:  # offsets fixed point: a node's size depends on the uleb128 sizes of its edges' offsets
+        blobs = [node(t["info"], [(lbl.encode(), offs[id(k)]) for lbl, k in t["edges"]]) for t in order]
+        new, at = {}, 0
+        for t, b in zip(order, blobs, strict=True):
+            new[id(t)] = at
+            at += len(b)
+        if new == offs:
+            return b"".join(blobs)
+        offs = new
+
+
+def with_linkedit(g: G, more: list[bytes], blob: bytes, at: int = 0x4000, **kw: Any) -> bytes:
+    """`minimal()` with `more` load commands and `blob` placed in __LINKEDIT at `at`."""
+    data = bytearray(minimal(g, more=more, **kw))
+    if at + len(blob) > len(data):
+        data.extend(bytes(at + len(blob) - len(data)))
+    data[at : at + len(blob)] = blob
+    return bytes(data)
