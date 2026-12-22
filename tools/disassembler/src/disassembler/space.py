@@ -1,4 +1,5 @@
-"""The executable bytes a loader maps: PT_LOAD segments with X, file-backed part only, vaddr <-> file offset."""
+"""The executable bytes a loader maps: PT_LOAD segments with X, file-backed part only, vaddr <-> file offset. File
+ranges the model marks `encrypted` (Mach-O) are left out: their bytes are not the code."""
 
 from __future__ import annotations
 
@@ -39,6 +40,47 @@ def _claim(claimed: list[tuple[int, int]], a: int, b: int) -> list[tuple[int, in
     return free
 
 
+def _encrypted(model: dict[str, Any]) -> list[tuple[int, int]]:
+    """The file ranges of the model's `encrypted` regions ([loader.h struct encryption_info_command]: cryptoff,
+    cryptsize with cryptid != 0), merged and sorted."""
+    out: list[tuple[int, int]] = []
+    regions = model.get("regions")
+    for r in cast("list[Any]", regions) if isinstance(regions, list) else []:
+        if not isinstance(r, dict) or cast("dict[str, Any]", r).get("kind") != "encrypted":
+            continue
+        f = cast("dict[str, Any]", r).get("file")
+        fd = cast("dict[str, Any]", f) if isinstance(f, dict) else {}
+        off, size = fd.get("offset"), fd.get("size")
+        if isinstance(off, int) and isinstance(size, int) and size > 0:
+            out.append((off, off + size))
+    merged: list[tuple[int, int]] = []
+    for a, b in sorted(out):
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged
+
+
+def _cut(fa: int, fb: int, holes: list[tuple[int, int]]) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """The file range [fa, fb) split into the parts outside `holes` and the parts inside them."""
+    keep: list[tuple[int, int]] = []
+    out: list[tuple[int, int]] = []
+    p = fa
+    for a, b in holes[max(bisect.bisect_right(holes, (fa, fa)) - 1, 0) :]:
+        if a >= fb:
+            break
+        if b <= p:
+            continue
+        if a > p:
+            keep.append((p, a))
+        out.append((max(a, p), min(b, fb)))
+        p = min(b, fb)
+    if p < fb:
+        keep.append((p, fb))
+    return keep, out
+
+
 class Space:
     """Executable mapped ranges, made disjoint in vaddr: where two mappings claim one address the earlier
     segment (lower program header index) wins, so every vaddr has at most one file offset."""
@@ -53,6 +95,8 @@ class Space:
                     if d.get("kind") == "segment" and isinstance(d.get("id"), str):
                         perms[d["id"]] = str(d.get("perms") or "")
         spans: list[Span] = []
+        hidden: list[Span] = []  # executable mapped bytes in an encrypted range: not walked
+        holes = _encrypted(model)
         claimed: list[tuple[int, int]] = []  # the vaddr ranges claimed so far, merged, sorted and disjoint
         mappings = model.get("mappings")
         for m in cast("list[Any]", mappings) if isinstance(mappings, list) else []:
@@ -71,16 +115,27 @@ class Space:
             if not isinstance(off, int) or not isinstance(size, int) or addr is None or size <= 0:
                 continue
             for a, b in _claim(claimed, addr, addr + size):
-                spans.append(Span(a, b, off + (a - addr)))
+                f = off + (a - addr)
+                keep, out = _cut(f, f + b - a, holes) if holes else ([(f, f + b - a)], [])
+                spans += [Span(a + s - f, a + e - f, s) for s, e in keep]
+                hidden += [Span(a + s - f, a + e - f, s) for s, e in out]
         spans.sort(key=lambda s: s.vstart)
+        hidden.sort(key=lambda s: s.vstart)
         self.spans = spans
         self._starts = [s.vstart for s in spans]
+        self._hidden = hidden
+        self._hidden_starts = [s.vstart for s in hidden]
 
     def find(self, vaddr: int) -> Span | None:
         i = bisect.bisect_right(self._starts, vaddr) - 1
         if i >= 0 and vaddr < self.spans[i].vend:
             return self.spans[i]
         return None
+
+    def encrypted(self, vaddr: int) -> bool:
+        """Whether `vaddr` is an executable mapped byte left out because it is in an encrypted range."""
+        i = bisect.bisect_right(self._hidden_starts, vaddr) - 1
+        return i >= 0 and vaddr < self._hidden[i].vend
 
     def file_ranges(self) -> list[tuple[int, int]]:
         """The executable file ranges, merged: [(start, end)] by offset."""
@@ -95,13 +150,14 @@ class Space:
 
 class Image:
     """Every mapped byte of a model, executable or not, as its mappings place it: a file byte, zero fill (past the
-    mapping's file part, its last `zero_fill` bytes), or no byte (a file part cut off by the end of the file). Where
-    two mappings claim one address the earlier one wins, as in `Space`. Reads tables the walk needs (PE: the TLS
-    directory and callbacks, `.pdata`)."""
+    mapping's file part, its last `zero_fill` bytes), or no byte (a file part cut off by the end of the file, or in an
+    encrypted range). Where two mappings claim one address the earlier one wins, as in `Space`. Reads tables the walk
+    needs (PE: the TLS directory and callbacks, `.pdata`; Mach-O: init pointers)."""
 
     def __init__(self, model: dict[str, Any]) -> None:
         pieces: list[tuple[int, int, int | None]] = []  # (vstart, vend, file offset of vstart; None: zero fill)
         claimed: list[tuple[int, int]] = []
+        holes = _encrypted(model)
         mappings = model.get("mappings")
         for m in cast("list[Any]", mappings) if isinstance(mappings, list) else []:
             if not isinstance(m, dict):
@@ -119,7 +175,9 @@ class Image:
             zstart = max(fend, addr + msize - min(zero, msize))
             for a, b in _claim(claimed, addr, addr + msize):
                 if a < fend:
-                    pieces.append((a, min(b, fend), off + (a - addr)))
+                    fa = off + (a - addr)
+                    keep = _cut(fa, fa + min(b, fend) - a, holes)[0] if holes else [(fa, fa + min(b, fend) - a)]
+                    pieces += [(a + s - fa, a + e - fa, s) for s, e in keep]
                 if max(a, zstart) < b:
                     pieces.append((max(a, zstart), b, None))
         pieces.sort(key=lambda p: p[0])
