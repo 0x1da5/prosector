@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { ELF } from './elf'
 import { MACHO, SLICE_AT } from './macho'
@@ -17,7 +17,7 @@ const ROOT = join(__dirname, '..', '..')
 const hasUv = spawnSync('uv', ['--version']).status === 0
 const uv = (...args: string[]) => execFileSync('uv', ['run', '--no-sync', ...args], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] })
 
-type MachoKind = 'thin' | 'thin-x86_64' | 'fat' | 'fat2' | 'hostile'
+type MachoKind = 'thin' | 'thin-x86_64' | 'fat' | 'fat2' | 'fat3' | 'hostile'
 
 /** Writes `bytes` (the small ELF when omitted, the PE recipe's `pe` kind, or the Mach-O recipe's `macho` kind) and its
  * report page into a new folder; the page's file:// URL. */
@@ -33,6 +33,22 @@ function reportOf(name: string, bytes?: Buffer, pe?: 'small' | 'dense' | 'hostil
   uv('prosector', 'report', file, '-o', html)
   return pathToFileURL(html).href
 }
+
+/** The page `prosector report` writes for `<file>` under the largest size cap (a step of 1,000 bytes below the page's
+ * own size) that leaves exactly one member's model out: the last member's, the page's cut (run as
+ * `python -I -c CUT <file> <page>`). */
+const CUT = `
+import sys
+import prosector.report as rep
+data = open(sys.argv[1], "rb").read()
+whole = len(rep.report(data, "cut.macho").encode())
+for k in range(1, 400):
+    rep.PAGE_BYTES = whole - 1000 * k
+    page = rep.report(data, "cut.macho")
+    if page.count('data-cut="1">') == 1:
+        break
+open(sys.argv[2], "w", encoding="utf-8").write(page)
+`
 
 /** The page `prosector report` writes for the Mach-O recipe's `kind`. */
 const machoPage = (name: string, kind: MachoKind) => reportOf(name, undefined, undefined, kind)
@@ -373,6 +389,23 @@ test.describe('real pages', () => {
     await tab(page, 'Body').click()
     await view(page, 'Disassembly').click()
     await expect(panel(page, 'Body').locator('.r-walk[data-slice="0"]')).toHaveText('Not walked: the member is not read (the member does not start with a Mach-O header).')
+    expect(problems).toEqual([])
+  })
+
+  test('macho-universal: a member the page leaves out is said to be the page\'s cut, not unread', async ({ page }) => {
+    const url = machoPage('cut.macho', 'fat3')
+    const html = fileURLToPath(url)
+    uv('python', '-I', '-c', CUT, html.slice(0, -'.html'.length), html)
+    const problems = await open(page, url)
+    const anatomy = panel(page, 'Anatomy')
+    await expect(sw(page).getByRole('tab')).toHaveText(['0x0', 'x86_64', 'ARM64'])
+    await sw(page).getByRole('tab', { name: 'ARM64' }).click()
+    await expect(anatomy.getByTestId('member-cut')).toHaveText("This member's model is not in this page (the cap of this page); prosector inspect --slice 2 prints it.")
+    await expect(anatomy.getByTestId('member-reason')).toHaveCount(0)
+    await expect(anatomy).not.toContainText('not read')
+    await sw(page).getByRole('tab', { name: '0x0' }).click()
+    await expect(anatomy.getByTestId('member-reason')).toHaveText('This member is not read: the member does not start with a Mach-O header')
+    await expect(anatomy.getByTestId('member-cut')).toHaveCount(0)
     expect(problems).toEqual([])
   })
 

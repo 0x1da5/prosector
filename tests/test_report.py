@@ -374,6 +374,34 @@ def test_the_apps_page_of_one_member() -> None:
         rep.report(mg.minimal(), "thin", slice=0)
 
 
+@pytest.mark.usefixtures("stub_bundle")
+def test_a_member_cut_by_the_page_is_not_said_to_be_unread(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A member read but whose model the page leaves out (its size cap) is the page's cut, not the reader's: its
+    `layout` is left out of the embedded model with the reader's own `reason` kept (null), its Body block carries
+    `data-cut="1"` and says "not in this page"; a member the reader did not read keeps the reader's reason and its
+    "not read" wording."""
+    data = mg.universal([b"\0" * 64, mg.minimal(), mg.minimal()])
+    whole = rep.report(data, "fat")
+    monkeypatch.setattr(rep, "PAGE_BYTES", len(whole.encode()) - 1000)
+    p = rep.report(data, "fat")
+    assert len(p.encode()) <= rep.PAGE_BYTES
+    read, ours = _json_el(whole, "layout")["slices"], _json_el(p, "layout")["slices"]
+    assert ours[0] == read[0] and read[0]["reason"] == "the member does not start with a Mach-O header"
+    assert ours[1] == read[1] and ours[2] == {**read[2], "layout": None} and ours[2]["reason"] is None
+    body = p.split('<section id="r-body"')[1].split('<div class="r-views"')[0]
+    assert re.findall(r'<div data-slice="(\d+)"( data-cut="1")?>', body) == [
+        ("0", ""),
+        ("1", ""),
+        ("2", ' data-cut="1"'),
+    ]
+    text = html.unescape(body)
+    assert "not read" in text.split('data-slice="1"')[0] and "not read" not in text.split('data-slice="2"')[1]
+    assert "its model is not in this page (the cap of this page); prosector inspect --slice 2 prints it" in text
+    assert "members' models in the page: 1 of 2 shown" in html.unescape(p)
+    walks = re.findall(r'data-slice="(\d+)" data-walk="([01])"( data-more="1")?', p)
+    assert [w[:2] for w in walks] == [("0", "0"), ("1", "1"), ("2", "1")] and walks[2][2] and not walks[0][2]
+
+
 def _heavy(i: int) -> bytes:
     """A thin file as heavy as its caps let it be: 512 Ki two-byte jumps in __text (each its own block), 7,000
     sections, 20,000 exports [loader.h struct segment_command_64, struct section_64, the export trie]."""
@@ -416,5 +444,7 @@ def test_report_size_bounded_universal(monkeypatch: pytest.MonkeyPatch) -> None:
     text = html.unescape(p)
     assert f"members' models in the page: {len(kept)} of 16 shown" in text
     assert "its model is not in this page (the cap of this page); prosector inspect --slice 15 prints it" in text
+    assert all(s["reason"] is None for s in m["slices"])  # the page's cut is never written into the reader's model
+    assert p.count('data-cut="1"') == 16 - len(kept)
     assert p.count("data-walk=") == 16 and 'data-more="1"' in p
     assert "prosector disasm --slice 0 prints them all" in text or "All " in text

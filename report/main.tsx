@@ -150,7 +150,9 @@ function pageSource(id: string, held: Uint8Array, size: number, proxy: FrameProx
 // ---- the page
 
 /** `walked`: the members whose listing the walk decoded (report.py marks them `data-walk="1"`); `start`: the member
- * the page was made for (the app's page of one member, `data-slice-page` on the body), else null. */
+ * the page was made for (the app's page of one member, `data-slice-page` on the body), else null; `cut`: the members
+ * read whose model the page left out to fit its size (`data-cut="1"`): their null `layout` is the page's, not the
+ * reader's. */
 type Data = {
   model: AnyLayoutModel
   hashes: HashesData
@@ -158,6 +160,7 @@ type Data = {
   held: Uint8Array
   walked: ReadonlySet<number>
   start: number | null
+  cut: ReadonlySet<number>
 }
 type Slots = { hashes: Element; strings: Element; hex: Element; slices: Element | null }
 
@@ -215,7 +218,7 @@ function Parts({ model, selected, onSelect }: { model: AnyLayoutModel; selected:
 const withBytes = (m: AnyLayoutModel | null | undefined) => (m?.regions ?? []).filter((r) => r.file?.size)
 
 function Page({ data, slots, proxy, showView }: { data: Data; slots: Slots; proxy: FrameProxy; showView: (v: string) => void }): JSX.Element {
-  const { model, hashes, strings, held, walked, start } = data
+  const { model, hashes, strings, held, walked, start, cut } = data
   const size = hashes.file_size
   const slices = useMemo(() => slicesOf(model), [model])
   const fat = model.format === 'macho-fat'
@@ -290,9 +293,15 @@ function Page({ data, slots, proxy, showView }: { data: Data; slots: Slots; prox
           <Parts key={pick ?? -1} model={member} selected={selected} onSelect={selectInner} />
         </section>
       ) : (
-        <p className="r-cap" data-testid="member-reason">
-          <InertText text={`This member is not read${slice?.reason ? `: ${showInvisible(slice.reason)}` : '.'}`} />
-        </p>
+        slice && cut.has(slice.index) ? (
+          <p className="r-cap" data-testid="member-cut">
+            {`This member's model is not in this page (the cap of this page); prosector inspect --slice ${slice.index} prints it.`}
+          </p>
+        ) : (
+          <p className="r-cap" data-testid="member-reason">
+            <InertText text={`This member is not read${slice?.reason ? `: ${showInvisible(slice.reason)}` : '.'}`} />
+          </p>
+        )
       )}
       <HexExplorer source={source} size={size} layout={whole} at={at} />
       {createPortal(<HashesCard hashes={hashes} />, slots.hashes)}
@@ -372,7 +381,8 @@ if (el && model && hashes && strings && prefix && nav && group && hs && ss && xs
   // the members report.py marks as walked (`data-walk="1"` on the member's listing block): the switch starts at the first
   const walked = new Set(Array.from(document.querySelectorAll<HTMLElement>('#r-body [data-slice][data-walk="1"]'), (e) => Number(e.dataset.slice)))
   const at = Number(document.body.dataset.slicePage ?? NaN)
-  const data = { model, hashes, strings, held, walked, start: Number.isSafeInteger(at) ? at : null }
+  const cut = new Set(Array.from(document.querySelectorAll<HTMLElement>('#r-body [data-slice][data-cut="1"]'), (e) => Number(e.dataset.slice)))
+  const data = { model, hashes, strings, held, walked, start: Number.isSafeInteger(at) ? at : null, cut }
   let sl: Element | null = null
   if (model.format === 'macho-fat') {
     sl = document.createElement('div')

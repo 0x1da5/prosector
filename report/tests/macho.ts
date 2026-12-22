@@ -5,7 +5,7 @@
 // trie); libSystem (two imports), a weak library (one), a flat lookup (one); exports regular, re-exported, thread
 // local and stub-and-resolver. Kinds: thin (arm64), thin-x86_64, fat (x86_64 then arm64, members at 0x4000 and
 // 0xc000), fat-long (its x86_64 member holds 12,031 instructions: past the page's 10,000, the arm64 member's listing is
-// not in the page), fat2 (a member that is not Mach-O, then arm64), hostile (17 members: x86_64, one not Mach-O, one
+// not in the page), fat2 (a member that is not Mach-O, then arm64), fat3 (one not Mach-O, then x86_64 and arm64), hostile (17 members: x86_64, one not Mach-O, one
 // with markup and U+202E in a section, a segment, a library and an export name, then 14 arm64).
 export const SLICE_AT = (i: number) => 0x4000 + 0x8000 * i
 export const MACHO = `
@@ -64,6 +64,8 @@ elif kind == "fat":
     data = mg.universal([thin("x86_64"), thin("arm64")], align=14)
 elif kind == "fat-long":
     data = mg.universal([thin("x86_64", long=True), thin("arm64")], align=14)
+elif kind == "fat3":
+    data = mg.universal([b"\\0" * 0x100, thin("x86_64"), thin("arm64")], align=14)
 elif kind == "fat2":
     data = mg.universal([b"\\0" * 0x100, thin("arm64")], align=14)
 else:  # hostile: 17 members, the third with hostile names, the second not a Mach-O file

@@ -168,6 +168,7 @@ class _Member:
 
     index: int
     facts: str = ""
+    cut: bool = False  # read, but its model is not in this page (the page's own cut, `data-cut`; never in the model)
     walks: bool = False
     walk: str = ""
     listing: str = ""
@@ -200,7 +201,10 @@ class _Page:
         return len(self.listing.encode()) + sum(len(m.listing.encode()) for m in self.members)
 
     def html(self) -> str:
-        facts = self.facts + "".join(f'\n<div data-slice="{m.index}">{m.facts}</div>' for m in self.members)
+        facts = self.facts + "".join(
+            f'\n<div data-slice="{m.index}"' + (' data-cut="1"' if m.cut else "") + f">{m.facts}</div>"
+            for m in self.members
+        )
         walk = "\n".join(
             [self.walk, self.listing]
             + [
@@ -294,11 +298,12 @@ def _members(page: _Page, model: dict[str, Any], items: list[dict[str, Any]], wa
         slices = list(items)
         for i, x in enumerate(items):
             m = page.members[i]
+            m.cut = i in own and i not in kept
             if i in kept:
                 m.facts = own[i]
-            elif i in own:
+            elif m.cut:  # the model leaves out what the page could not hold; the reader's own fields stay as they are
                 why = f"its model is not in this page (the cap of this page); prosector inspect --slice {x['index']} prints it"
-                slices[i] = {**x, "layout": None, "reason": why}
+                slices[i] = {**x, "layout": None}
                 m.facts = _member_facts(x, [("not in this page", why)])
             else:
                 m.facts = _member_facts(x, [("not read", shown(x.get("reason") or "no reason given"))])
