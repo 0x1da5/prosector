@@ -1,13 +1,14 @@
 /** The selected region's own fields, from the layout model (facts read from the headers; nothing is run). An ELF
- * segment's p_flags also as readelf prints them; a PE section's Characteristics by name and its virtual size. `go` is
- * the host's slot in the foot (a way to the region's bytes, say). */
+ * segment's p_flags also as readelf prints them; a PE section's Characteristics by name and its virtual size; a Mach-O
+ * segment's initprot and maxprot, a Mach-O section's type and attributes by name. `go` is the host's slot in the foot
+ * (a way to the region's bytes, say). */
 import type { ReactNode } from 'react'
 import { InertText } from '../../kit'
 import type { AnyLayoutModel, AnyRegion } from '../../model'
 import { fmtSize, hex as big, regionName, toHex } from '../../scale'
 import '../../inspector.css'
 import '../views.css'
-import { detailFields } from './fields'
+import { detailFields, MACHO_SECTION_OWN, MACHO_SEGMENT_OWN, PE_OWN } from './fields'
 
 /** A segment's p_flags as readelf prints them (`R E`); null when the value is not a number. */
 function readelfFlags(flags: unknown): string | null {
@@ -24,8 +25,13 @@ export function RegionDetail({ region: r, model, go }: { region: AnyRegion; mode
   // a PE section: its Characteristics names (a list in layout@2) get their own line, with the virtual size
   const names = r.kind === 'segment' && Array.isArray(r.attrs.characteristic_names) ? r.attrs.characteristic_names : null
   const vsize = names ? big(typeof r.attrs.virtual_size === 'string' ? r.attrs.virtual_size : null) : null
-  const attrs = detailFields(r.attrs, names !== null)
-  const flags = r.kind === 'segment' && !names ? readelfFlags(r.attrs.flags) : null
+  // a Mach-O segment: its protections on a line of their own (no readelf line); a section: its type and attributes
+  const macho = model.format === 'macho'
+  const seg = macho && r.kind === 'segment'
+  const sect = macho && r.kind === 'section'
+  const attrs = detailFields(r.attrs, names ? PE_OWN : seg ? MACHO_SEGMENT_OWN : sect ? MACHO_SECTION_OWN : [])
+  const flags = r.kind === 'segment' && !names && !macho ? readelfFlags(r.attrs.flags) : null
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : v === undefined ? [] : [String(v)])
   return (
     <div className="lm lm-view lm-detail" data-testid="layout-detail">
       <div className="lm-detail-head">
@@ -54,6 +60,26 @@ export function RegionDetail({ region: r, model, go }: { region: AnyRegion; mode
             <dt>virtual size</dt>
             <dd className="mono" data-testid="pe-virtual-size">
               {vsize !== null ? `${toHex(vsize)} (${fmtSize(vsize)})` : '–'}
+            </dd>
+          </>
+        )}
+        {seg && (
+          <>
+            <dt>protection</dt>
+            <dd className="mono" data-testid="macho-prot">
+              <InertText text={`initprot ${String(r.attrs.initprot ?? '–')}${r.perms ? ` (${r.perms})` : ''} · maxprot ${String(r.attrs.maxprot ?? '–')}`} />
+            </dd>
+          </>
+        )}
+        {sect && (
+          <>
+            <dt>type</dt>
+            <dd className="mono" data-testid="macho-section-type">
+              <InertText text={list(r.attrs.type).join(' ') || '–'} />
+            </dd>
+            <dt>attributes</dt>
+            <dd className="mono" data-testid="macho-section-attributes">
+              <InertText text={list(r.attrs.attributes).join(' ') || '(none)'} />
             </dd>
           </>
         )}

@@ -30,21 +30,30 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
   optional `weak` on an import entry, and any string as an import's `dll` (a Mach-O file also uses `(self)`,
   `(dynamic lookup)`, `(executable)`, `(flat)`); an export's `ordinal` may be null, with the optional `resolver` and
   `kind` (`regular`, `thread_local`, `absolute`); the optional objects `macho` and `slices` (a universal file's
-  members, each with its own `layout` model). A Mach-O model has no `page_size`.
+  members, each with its own `layout` model, which has no `slices`). A Mach-O model has no `page_size`.
+  A file starting with a universal magic is read as one only when its arch table fits in the file and one of the
+  first 16 entries (the members read) holds a Mach-O header; otherwise it is not recognised, with the reason.
+  A Mach-O re-export (its `forwarder` is `<ordinal>:<name>`) has `rva` `0x0`: loader.h gives it no offset, and `rva` is required. The
+  `export_trie_nodes` entry of `limits` counts, as its `total`, the node references found in the nodes walked: a
+  lower bound on the trie's nodes.
 - `listing@3` is `listing@2` plus: `format` values `macho` and `macho-fat`; the walk root kind `thread`; the optional
-  `slices` (one listing per member of a universal file, which has no blocks or roots of its own).
+  `slices` (one listing per member of a universal file, which has no blocks or roots of its own; a member's listing
+  has no `slices`).
 - The instruction listing (`--tsv`, `disassemble().tsv`: one tab-separated line per instruction, its columns in the
   disassembler README) belongs to `disassembler/listing@1`.
 - The JSON is the tool's own: `prosector … --json` hands over to the tool's CLI, so both print the same bytes.
 - The same bytes, caps and tool version give the same output, byte for byte (only a time budget can cut a walk
   differently, and then `limits` says so).
-- The viewer (`viewer/`) reads `format-inspector/layout@1` and `@2` through their TypeScript mirror `viewer/model.ts`:
-  the `@1` types (`LayoutModel`, `Region`, `RegionKind`, …) are unchanged, and beside them the `@2` types are a superset
-  (`LayoutModel2`, `Region2`, `RegionKind2`, `Import`, `ImportEntry`, `Export`, `PeInfo`); every prop that takes a
-  model takes either (`AnyLayoutModel` = `LayoutModel | LayoutModel2`). `tests/test_layout_plug.py` fails when a
-  mirror and its schema differ in the schema id, the region kinds, or any object's field names and required-ness.
-  Its props (`LayoutKey` also takes the model's `format`, to word the mapped segments), its exports (`LayoutMap`,
-  `LayoutKey`, `./model`, `./scale`, `./invisible`, `./inspector.css`) and its theming variables (`--lm-*`, `tools/format-inspector/README.md` →
+- The viewer (`viewer/`) reads `format-inspector/layout@1`, `@2` and `@3` through their TypeScript mirror
+  `viewer/model.ts`: the `@1` types (`LayoutModel`, `Region`, `RegionKind`, …) are unchanged, and beside them the `@2`
+  types (`LayoutModel2`, `Region2`, `RegionKind2`, `Import`, `ImportEntry`, `Export`, `PeInfo`) and the `@3` types
+  (`LayoutModel3`, `Region3`, `RegionKind3`, `Import3`, `ImportEntry3`, `Export3`, `MachoInfo`, `Slice3`) are each a
+  superset; every prop that takes a model takes any (`AnyLayoutModel` = `LayoutModel | LayoutModel2 | LayoutModel3`).
+  `tests/test_layout_plug.py` fails when a mirror and its schema differ in the schema id, the region kinds, or any
+  object's field names and required-ness. A universal file's members are shown one at a time: `./slices`
+  (`slicesOf`, `sliceLabels`, `firstSlice`, `inFile`: a member's model placed at its offset in the whole file).
+  Its props (`LayoutKey` also takes the model's `format`, to word the mapped segments and the padding), its exports
+  (`LayoutMap`, `LayoutKey`, `./model`, `./scale`, `./slices`, `./invisible`, `./inspector.css`) and its theming variables (`--lm-*`, `tools/format-inspector/README.md` →
   Theming contract) are part of the contract too. So are the kit's exports (`./viewer/kit`: `HexView`, `FileStrip`,
   `SearchBar`, `Pager` and the rest of `viewer/kit/index.ts`) and its variables: `--lm-chip-bg`, `--lm-range-pick`,
   `--lm-warn` and the `--lm-hx-*` set (hex byte classes `zero print ctrl ff high` and their `mm-` minimap shades,

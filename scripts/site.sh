@@ -18,6 +18,16 @@ else
   echo "site.sh: $mingw not found; skipping the PE demo (no demo-pe.html)" >&2
   pe=0
 fi
+# a macOS (Mach-O, universal) demo: MACHO_DEMO names a file built elsewhere (the Pages job builds it on a macOS runner)
+if [ -n "${MACHO_DEMO:-}" ] && [ -f "$MACHO_DEMO" ]; then
+  cp "$MACHO_DEMO" "$work/demo-macho"
+  (cd "$work" && uv run --project "$root" --no-sync prosector report demo-macho -o "$out/demo-macho.html")
+  macho=1
+else
+  echo "site.sh: MACHO_DEMO is unset or not a file; skipping the Mach-O demo (no demo-macho.html)" >&2
+  macho=0
+fi
 cp "$root/site/index.html" "$out/index.html"
 [ "$pe" = 1 ] || sed -i '/demo-pe\.html/d' "$out/index.html"
+[ "$macho" = 1 ] || sed -i '/demo-macho\.html/d' "$out/index.html"
 cp "$root"/assets/*.png "$out/"

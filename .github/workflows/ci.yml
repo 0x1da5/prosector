@@ -117,3 +117,54 @@ jobs:
           entry = [r for r in m["roots"] if r["kind"] == "entry"]
           assert entry and m["blocks"], "the walk did not reach the entry point"
           PY
+
+  macho-demo:
+    # a real universal Mach-O file: site/demo.c built with clang for x86_64 and arm64 (nothing binary is committed). The
+    # universal model must hold two slices; each slice's model must equal the model of the same slice thinned out with
+    # lipo; the walk of each slice must reach its entry point
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: npm ci
+      - run: npm run build
+      - run: uv sync --locked
+      - run: |
+          clang -O2 -arch x86_64 -arch arm64 -o "$RUNNER_TEMP/demo" site/demo.c
+          lipo -thin x86_64 "$RUNNER_TEMP/demo" -output "$RUNNER_TEMP/demo-x86_64"
+          lipo -thin arm64 "$RUNNER_TEMP/demo" -output "$RUNNER_TEMP/demo-arm64"
+      - run: uv run --no-sync prosector inspect "$RUNNER_TEMP/demo"
+      - run: uv run --no-sync prosector report "$RUNNER_TEMP/demo" -o "$RUNNER_TEMP/demo-macho.html"
+      - run: |
+          set -e
+          d="$RUNNER_TEMP"
+          uv run --no-sync prosector inspect --json "$d/demo" > "$d/fat.json"
+          i=0
+          for arch in x86_64 arm64; do
+            uv run --no-sync prosector inspect --slice $i --json "$d/demo" > "$d/slice-$i.json"
+            uv run --no-sync prosector inspect --json "$d/demo-$arch" > "$d/thin-$i.json"
+            uv run --no-sync prosector disasm --slice $i --json "$d/demo" > "$d/listing-$i.json"
+            i=$((i + 1))
+          done
+          python3 - "$d" <<'PY'
+          import json, sys
+          d = sys.argv[1]
+          def load(name):
+              with open(f"{d}/{name}.json") as f:
+                  return json.load(f)
+          fat = load("fat")
+          assert fat["format"] == "macho-fat", fat["format"]
+          assert len(fat["slices"]) == 2, len(fat["slices"])
+          for i in range(2):
+              assert load(f"slice-{i}") == load(f"thin-{i}"), f"slice {i}: the nested model differs from the thinned file's model"
+              listing = load(f"listing-{i}")
+              entry = [r for r in listing["roots"] if r["kind"] == "entry"]
+              assert entry and listing["blocks"], f"slice {i}: the walk did not reach the entry point"
+          PY

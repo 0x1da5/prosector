@@ -6,16 +6,18 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from ._meta import MAX_NAME, MAX_SECTION_REGIONS, SCHEMA_3, __version__
-from ._model import Errors, Region, clip, gaps_and_overlay, hexs, named, region, sort_key
-from .pe import Budget
+from ._model import MAX_ERRORS, Errors, Region, clip, gaps_and_overlay, hexs, named, region, sort_key
+from .pe import MAX_DLLS, MAX_EXPORTS, MAX_IMPORT_ENTRIES, Budget
 
 MAX_LOAD_COMMANDS = 10_000  # each recorded in `limits` when hit
 MAX_THREAD_STATES = 16
 MAX_SEGMENTS = 3000  # each adds up to 2 regions (the segment, its zero fill) and a mapping
 MAX_DATA_REGIONS = 1000  # linkedit_data, encrypted and fileset_entry regions, each kind
+MAX_TRIE_NODES = 200_000  # each node offset walked once; recorded in `limits` when hit
 _COUNT_ON = 1 << 16  # thread-state triples counted past the cap before the count stops
 
 # [loader.h MH_MAGIC, MH_CIGAM, MH_MAGIC_64, MH_CIGAM_64], read as a little-endian word: (bits, little endian)
@@ -149,12 +151,16 @@ _STATES: dict[int, dict[int, tuple[str, int, int, str]]] = {
     CPU_TYPE_X86_64: {4: _X86_64},  # x86_THREAD_STATE64
     CPU_TYPE_ARM: {9: _ARM_32},  # ARM_THREAD_STATE32
     CPU_TYPE_ARM64: {6: _ARM_64},  # ARM_THREAD_STATE64
-    CPU_TYPE_ARM64_32: {6: _ARM_64},  # machine.h: "64-bit hardware with 32-bit types"
-}
+}  # CPU_TYPE_ARM64_32: the headers do not say which state it uses, so no PC is read (Ruling Q)
 # flavors whose state is a header (flavor, count) and then the state it names: [i386-thread_status.h
 # x86_THREAD_STATE (7), struct x86_thread_state], [arm-thread_status.h ARM_THREAD_STATE (1), struct
 # arm_unified_thread_state]
-_HDR_FLAVOR = {CPU_TYPE_X86: 7, CPU_TYPE_X86_64: 7, CPU_TYPE_ARM: 1, CPU_TYPE_ARM64: 1, CPU_TYPE_ARM64_32: 1}
+_HDR_FLAVOR = {CPU_TYPE_X86: 7, CPU_TYPE_X86_64: 7, CPU_TYPE_ARM: 1, CPU_TYPE_ARM64: 1}
+_HDR_NAMES = {7: "x86_THREAD_STATE", 1: "ARM_THREAD_STATE"}
+# [arm-thread_status.h ARM_THREAD_STATE_COUNT]: sizeof(arm_thread_state_t)/4 = 17, the plain 32-bit state, against
+# [arm-thread_status.h ARM_UNIFIED_THREAD_STATE_COUNT], the header form: on CPU_TYPE_ARM, flavor 1 with count 17 is
+# the plain _STRUCT_ARM_THREAD_STATE
+ARM_THREAD_STATE_COUNT = 17
 
 Note = list[str]
 
@@ -253,6 +259,7 @@ class Dysymtab:
 class DyldInfo:
     """[loader.h struct dyld_info_command]."""
 
+    cmd: int  # LC_DYLD_INFO or LC_DYLD_INFO_ONLY
     rebase_off: int
     rebase_size: int
     bind_off: int
@@ -424,10 +431,14 @@ def lc_str(data: bytes, c: Command, offset: int) -> str | None:
 def _pc(h_cpu: int, e: str, data: bytes, flavor: int, count: int, at: int, end: int) -> tuple[int | None, str | None]:
     """The PC of one thread state when it is the CPU type's, and why not when its count is too small."""
     table = _STATES.get(h_cpu, {})
+    if h_cpu == CPU_TYPE_ARM and flavor == 1 and count == ARM_THREAD_STATE_COUNT:
+        fmt, off, _, _ = _ARM_32
+        return struct.unpack_from(e + fmt, data, at + off)[0], None
     if flavor == _HDR_FLAVOR.get(h_cpu) and flavor not in table:
         # the state is a header (flavor, count) and the state it names
         if count < 2 or at + 8 > end:
-            return None, None
+            name = _HDR_NAMES[flavor]
+            return None, f"{name} count {count} is smaller than its state header (2)"
         flavor, count = struct.unpack_from(e + "II", data, at)
         at += 8
         if at + 4 * count > end:
@@ -549,7 +560,7 @@ def parse(data: bytes) -> MachO | str:
         elif cmd == LC_DYSYMTAB:
             dysymtabs.append(Dysymtab(*struct.unpack_from(e + "18I", data, at)))
         elif cmd in (LC_DYLD_INFO, LC_DYLD_INFO_ONLY):
-            dyld_infos.append(DyldInfo(*struct.unpack_from(e + "10I", data, at)))
+            dyld_infos.append(DyldInfo(cmd, *struct.unpack_from(e + "10I", data, at)))
         elif cmd in _LINKEDIT:
             linkedit.append(LinkeditData(cmd, *struct.unpack_from(e + "II", data, at)))
         elif cmd in (LC_ENCRYPTION_INFO, LC_ENCRYPTION_INFO_64):
@@ -606,7 +617,7 @@ def parse(data: bytes) -> MachO | str:
 
 
 def _perms(prot: int) -> str:
-    """VM_PROT_READ 1, VM_PROT_WRITE 2, VM_PROT_EXECUTE 4 (mach/vm_prot.h, which loader.h includes for vm_prot_t)."""
+    """[vm_prot.h VM_PROT_READ, VM_PROT_WRITE, VM_PROT_EXECUTE]: 1, 2, 4."""
     return ("R" if prot & 1 else "-") + ("W" if prot & 2 else "-") + ("X" if prot & 4 else "-")
 
 
@@ -620,15 +631,15 @@ def _ranges(h: MachO) -> list[tuple[str, int, int, int, int | None]]:
             ("strtab", LC_SYMTAB, s.stroff, s.strsize, None),
         ]
     for d in h.dysymtabs:
-        # [loader.h struct dysymtab_command]: "An indirect symbol table entry is simply a 32bit index"; relocation
-        # entries are reloc.h's struct relocation_info, 8 bytes (r_address, then a 32-bit word of bit fields)
+        # [loader.h struct dysymtab_command]: "An indirect symbol table entry is simply a 32bit index"; [reloc.h
+        # struct relocation_info]: 8 bytes (int32_t r_address, then a 32-bit word of bit fields)
         out += [
             ("indirect_symbols", LC_DYSYMTAB, d.indirectsymoff, 4 * d.nindirectsyms, d.nindirectsyms),
             ("ext_relocs", LC_DYSYMTAB, d.extreloff, 8 * d.nextrel, d.nextrel),
             ("loc_relocs", LC_DYSYMTAB, d.locreloff, 8 * d.nlocrel, d.nlocrel),
         ]
     for d in h.dyld_infos:  # [loader.h struct dyld_info_command]
-        c = LC_DYLD_INFO_ONLY
+        c = d.cmd
         out += [("rebase", c, d.rebase_off, d.rebase_size, None), ("bind", c, d.bind_off, d.bind_size, None),
                 ("weak_bind", c, d.weak_bind_off, d.weak_bind_size, None),
                 ("lazy_bind", c, d.lazy_bind_off, d.lazy_bind_size, None),
@@ -636,6 +647,373 @@ def _ranges(h: MachO) -> list[tuple[str, int, int, int, int | None]]:
     for x in h.linkedit:  # [loader.h struct linkedit_data_command]
         out.append((_LINKEDIT[x.cmd], x.cmd, x.dataoff, x.datasize, None))
     return out
+
+
+# [loader.h struct dylib_command]: the commands naming a library an undefined symbol may bind to, by import kind
+_DYLIB_KINDS = {LC_LOAD_DYLIB: "import", LC_LOAD_WEAK_DYLIB: "weak", LC_REEXPORT_DYLIB: "reexport",
+                LC_LAZY_LOAD_DYLIB: "lazy", LC_LOAD_UPWARD_DYLIB: "upward"}  # fmt: skip
+_DYLIB_SIZE = 24  # [loader.h struct dylib_command]: cmd, cmdsize, struct dylib (lc_str name and three uint32_t)
+# [nlist.h N_STAB, N_TYPE, N_EXT, N_UNDF, N_WEAK_REF]
+N_STAB, N_TYPE, N_EXT, N_UNDF, N_WEAK_REF = 0xE0, 0x0E, 0x01, 0x0, 0x0040
+# [nlist.h SELF_LIBRARY_ORDINAL, MAX_LIBRARY_ORDINAL, DYNAMIC_LOOKUP_ORDINAL, EXECUTABLE_ORDINAL]
+MAX_LIBRARY_ORDINAL, DYNAMIC_LOOKUP_ORDINAL = 0xFD, 0xFE
+_SPECIAL = {0x0: "(self)", 0xFE: "(dynamic lookup)", 0xFF: "(executable)"}
+MH_TWOLEVEL = 0x80  # [loader.h MH_TWOLEVEL]
+# [loader.h EXPORT_SYMBOL_FLAGS_KIND_MASK, _KIND_*, EXPORT_SYMBOL_FLAGS_REEXPORT, _STUB_AND_RESOLVER]
+EXPORT_KIND_MASK, EXPORT_REEXPORT, EXPORT_STUB_AND_RESOLVER = 0x03, 0x08, 0x10
+_EXPORT_KINDS = {0x00: "regular", 0x01: "thread_local", 0x02: "absolute"}
+_EXPORT_FLAGS = 0x1F  # [loader.h EXPORT_SYMBOL_FLAGS_*]: the bits it names
+
+
+def imports(data: bytes, h: MachO, note: Errors, limits: list[dict[str, Any]], budget: Budget) -> list[dict[str, Any]]:
+    """The libraries the dylib commands name, in command order (ordinals 1..n), each with the undefined external
+    symbols bound to it [nlist.h GET_LIBRARY_ORDINAL]. Caps: MAX_DLLS libraries listed, MAX_IMPORT_ENTRIES entries in
+    all, and the `budget` of text, past which no row is added; each recorded in `limits` with its total."""
+    libs: list[dict[str, Any]] = []
+    n_libs = 0
+    spent = False
+    for c in h.commands:
+        kind = _DYLIB_KINDS.get(c.cmd)
+        if kind is None:
+            continue
+        n_libs += 1
+        if n_libs > MAX_DLLS or spent:
+            continue
+        what = f"load command {c.index} ({LC_NAMES[c.cmd]})"
+        name: str | None = None
+        if c.cmdsize < _DYLIB_SIZE:
+            note.add(f"{what}: cmdsize {c.cmdsize} is smaller than struct dylib_command ({_DYLIB_SIZE} bytes)")
+        else:
+            (off,) = struct.unpack_from(h.endian + "I", data, c.offset + 8)
+            name = lc_str(data, c, off)
+            if name is None:
+                note.add(f"{what}: name offset 0x{off:x} is outside the command")
+        if not budget.take(name):
+            spent = True
+            continue
+        libs.append({"dll": name or "", "kind": kind, "iat": None, "entries": []})
+    real = list(libs)  # the libraries by ordinal (1 is real[0]); the special entries follow them in `libs`
+    if n_libs > MAX_DLLS:
+        limits.append({"what": "import_dlls", "shown": MAX_DLLS, "total": n_libs})
+    if spent:
+        limits.append({"what": "table_text", "shown": len(libs), "total": min(n_libs, MAX_DLLS)})
+
+    # [nlist.h]: "For images created by the static link editor with the -twolevel_namespace option in effect the flags
+    # field of the mach header is marked with MH_TWOLEVEL. And the binding of the undefined references ... is recorded
+    # ... in the high 8 bits of the n_desc field"; without it the symbols are one flat list
+    two_level = bool(h.flags & MH_TWOLEVEL)
+    extra: dict[str, dict[str, Any]] = {}
+    shown = total = 0
+    cut = ""
+    for i, strx, desc in _undefined(data, h, note):
+        total += 1
+        if cut:
+            continue
+        if shown == MAX_IMPORT_ENTRIES:
+            cut = "import_entries"
+            continue
+        if spent:
+            cut = "table_text"
+            continue
+        sym = _symbol_name(data, h, i, strx, note)
+        if two_level:
+            ordinal = desc >> 8 & 0xFF  # [nlist.h GET_LIBRARY_ORDINAL]
+            # [nlist.h DYNAMIC_LOOKUP_ORDINAL]: "it is legal for existing binaries ... to have 0xfe (254) dynamic
+            # libraries. In this case the ordinal value 0xfe (254) must be treated as a library ordinal"
+            if 1 <= ordinal <= min(n_libs, MAX_LIBRARY_ORDINAL) or (ordinal == DYNAMIC_LOOKUP_ORDINAL <= n_libs):
+                dll = None if ordinal > len(real) else real[ordinal - 1]
+                key = ""
+            elif ordinal in _SPECIAL:
+                dll, key = None, _SPECIAL[ordinal]
+            else:
+                n = "library" if n_libs == 1 else "libraries"
+                named_as = f" ({sym})" if sym else ""
+                note.add(f"symbol {i}{named_as}: library ordinal {ordinal} names no library ({n_libs} {n} listed)")
+                dll, key = None, f"(ordinal {ordinal})"
+        else:
+            dll, key = None, "(flat)"
+        if key:
+            dll = extra.get(key)
+            if dll is None:
+                if not budget.take(key):
+                    spent, cut = True, "table_text"
+                    continue
+                dll = extra[key] = {"dll": key, "kind": "import", "iat": None, "entries": []}
+                libs.append(dll)
+        if dll is None:  # a library past MAX_DLLS or the text budget
+            continue
+        if not budget.take(sym):
+            spent, cut = True, "table_text"
+            continue
+        # [nlist.h N_WEAK_REF]: "the undefined symbol is allowed to be missing"
+        dll["entries"].append({"name": sym, "ordinal": None, "hint": None, "weak": bool(desc & N_WEAK_REF)})
+        shown += 1
+    if cut:
+        limits.append({"what": cut, "shown": shown, "total": total})
+    return libs
+
+
+def _undefined(data: bytes, h: MachO, note: Errors) -> Iterator[tuple[int, int, int]]:
+    """The undefined external symbols [nlist.h N_UNDF with N_EXT and n_value 0; not N_STAB] as (index, n_strx, n_desc), from the
+    symbol table [loader.h struct symtab_command], within the dysymtab's undefined range when there is one [loader.h
+    struct dysymtab_command iundefsym, nundefsym]."""
+    st = h.symtab
+    if st is None:
+        return
+    nl = 16 if h.bits == 64 else 12  # [nlist.h struct nlist / struct nlist_64]
+    lo, hi = 0, st.nsyms
+    d = h.dysymtab
+    if d is not None:
+        lo, hi = d.iundefsym, d.iundefsym + d.nundefsym
+        if hi > st.nsyms:
+            note.add(f"dysymtab: iundefsym {d.iundefsym} + nundefsym {d.nundefsym} passes nsyms {st.nsyms}")
+            hi = st.nsyms
+        lo = min(lo, hi)
+    fit = max((len(data) - st.symoff) // nl, 0)
+    if hi > fit:
+        note.add(f"symbols: nsyms {st.nsyms}; {fit} fit before the end of the file")
+        hi = max(fit, lo)
+    fmt = h.endian + ("IBBHQ" if h.bits == 64 else "IBBHI")
+    view = memoryview(data)[st.symoff + lo * nl : st.symoff + hi * nl]
+    for i, (strx, n_type, _, desc, value) in enumerate(struct.iter_unpack(fmt, view), lo):
+        # [nlist.h] "Common symbols are represented by undefined (N_UNDF) external (N_EXT) types who's values
+        # (n_value) are non-zero", their n_desc holding GET_COMM_ALIGN, not a library ordinal: not imports (Ruling U)
+        if not n_type & N_STAB and n_type & N_TYPE == N_UNDF and n_type & N_EXT and value == 0:
+            yield i, strx, desc
+
+
+def _symbol_name(data: bytes, h: MachO, i: int, strx: int, note: Errors) -> str | None:
+    """[nlist.h struct nlist] n_strx, "index into the string table" [loader.h struct symtab_command stroff, strsize];
+    read up to a NUL, at most MAX_NAME bytes; None when the index is outside the table or the file."""
+    st = h.symtab
+    assert st is not None
+    if strx >= st.strsize:
+        note.add(f"symbol {i}: string index 0x{strx:x} is past the string table (0x{st.strsize:x} bytes)")
+        return None
+    start = st.stroff + strx
+    if start >= len(data):
+        note.add(f"symbol {i}: string index 0x{strx:x} is past the end of the file")
+        return None
+    end = min(st.stroff + st.strsize, len(data), start + MAX_NAME)
+    stop = data.find(b"\0", start, end)
+    return data[start : end if stop == -1 else stop].decode("utf-8", "replace")
+
+
+def _uleb(b: bytes, p: int, end: int) -> tuple[int | str, int]:
+    """A uleb128 at `p` before `end`: (its value, or why there is none; the offset after the last byte read)."""
+    v = shift = 0
+    while p < end:
+        x = b[p]
+        p += 1
+        v |= (x & 0x7F) << shift
+        shift += 7
+        if v >> 64 or (x & 0x80 and shift >= 70):
+            return "is longer than 64 bits", p
+        if not x & 0x80:
+            return v, p
+    return "runs past the end of its bytes", p
+
+
+class _Stop(Exception):
+    """A node that cannot be read on: why, and where the reading stopped."""
+
+    def __init__(self, why: str, at: int) -> None:
+        super().__init__(why)
+        self.at = at
+
+
+class _Trie:
+    """[loader.h struct dyld_info_command] the export trie: "The export area is a stream of nodes. The first node
+    sequentially is the start node"; a child edge's "uleb128 offset for the node" counts from the start of the export
+    area (design Ruling 9). Each byte is read for one node only (`taken`): a node in bytes another node took (a cycle,
+    a node reached twice, overlapping nodes) is an error and not read, so a crafted trie costs about its size."""
+
+    def __init__(self, blob: bytes) -> None:
+        self.b = blob
+        self.n = len(blob)
+        self.taken = bytearray(self.n)
+        self.at = 0  # how far the node being read has read
+
+    def _free(self, p: int, q: int) -> None:
+        t = self.taken.find(1, p, q)
+        if t != -1:
+            raise _Stop(f"its bytes at 0x{t:x} are another node's", t)
+        self.at = q
+
+    def _uleb(self, p: int, what: str) -> int:
+        """A uleb128 at `p` in bytes no other node took; `at` moves past it."""
+        v, q = _uleb(self.b, p, self.n)
+        self._free(p, q)
+        if isinstance(v, str):
+            raise _Stop(f"{what} (uleb128 at 0x{p:x}) {v}", q)
+        return v
+
+    def _cstr(self, p: int, what: str) -> int:
+        """The offset of the NUL ending a string at `p`, before the end and before any byte taken; scanned in growing
+        windows so a long string costs a few times its length."""
+        w = 64
+        while p < self.n:
+            stop = min(p + w, self.n)
+            t = self.taken.find(1, p, stop)
+            q = self.b.find(0, p, stop if t == -1 else t)
+            if q != -1:
+                self.at = q + 1
+                return q
+            if t != -1:
+                raise _Stop(f"{what} runs into bytes at 0x{t:x}, another node's", t)
+            p, w = stop, w * 2
+        raise _Stop(f"{what} has no NUL before the end of the trie", self.n)
+
+    def node(self, off: int, prefix: bytes) -> tuple[tuple[int, int] | None, list[tuple[int, bytes]], list[str]]:
+        """The node at `off`: its exported info's range, its edges (child offset, name so far, cut after MAX_NAME + 1
+        bytes) and the errors of edges that point past the trie. Raises _Stop; `at` is how far it read."""
+        b, n = self.b, self.n
+        self.at = off
+        if self.taken[off]:
+            raise _Stop(
+                "its offset is in bytes already read for a node (a cycle, or nodes reached twice or overlapping)", off
+            )
+        # "Nodes for a symbol start with a uleb128 that is the length of the exported symbol information"
+        size = self._uleb(off, "the exported info's size")
+        p = self.at
+        if size > n - p:  # only the size was read: the bytes after it stay free for other nodes
+            raise _Stop(f"exported info of 0x{size:x} bytes passes the end of the trie", p)
+        self._free(p, p + size)
+        info = (p, p + size) if size else None
+        p += size
+        # "a byte of how many edges (0-255) that this node has leaving it"
+        if p >= n:
+            raise _Stop("the edge count passes the end of the trie", p)
+        self._free(p, p + 1)
+        count = b[p]
+        p += 1
+        kids: list[tuple[int, bytes]] = []
+        past: list[str] = []
+        room = max(MAX_NAME + 1 - len(prefix), 0)
+        for k in range(count):
+            # "Each edge is a zero terminated UTF8 of the addition chars in the symbol, followed by a uleb128 offset
+            # for the node that edge points to"
+            q = self._cstr(p, f"edge {k}'s label")
+            label = b[p : min(q, p + room)]
+            child = self._uleb(q + 1, f"edge {k}'s node offset")
+            p = self.at
+            if child >= n:
+                past.append(f"edge {k} points to 0x{child:x}, past the trie (0x{n:x} bytes)")
+            else:
+                kids.append((child, prefix + label))
+        return info, kids, past
+
+
+def exports(data: bytes, h: MachO, note: Errors, limits: list[dict[str, Any]], budget: Budget) -> list[dict[str, Any]]:
+    """The exported symbols of the trie at LC_DYLD_EXPORTS_TRIE, else at dyld_info's export_off [loader.h], walked
+    with an explicit stack. `rva` is the offset "from the mach_header for the image"; a re-export's `forwarder` is
+    "<ordinal>:<name>"; a stub and resolver give `rva` the stub offset and `resolver` the resolver offset. Caps:
+    MAX_TRIE_NODES nodes, MAX_EXPORTS rows, the `budget` of text; each recorded in `limits`."""
+    if h.filetype == MH_OBJECT:  # [loader.h MH_OBJECT]: no header address to count from
+        return []
+    src = next(((x.dataoff, x.datasize) for x in h.linkedit if x.cmd == LC_DYLD_EXPORTS_TRIE), None)
+    if src is None and h.dyld_info is not None:
+        src = (h.dyld_info.export_off, h.dyld_info.export_size)
+    if src is None or src[1] == 0 or src[0] >= len(data):
+        return []
+    t = _Trie(data[src[0] : src[0] + src[1]])
+    out: list[dict[str, Any]] = []
+    total = 0
+    refs = 1  # node references found: the start node and each edge to a node inside the trie
+    cut = ""
+    long_name = False
+    dropped = 0
+
+    def say(msg: str) -> None:
+        nonlocal dropped
+        if dropped or len(note.items) >= MAX_ERRORS - 2:  # room for the two notes after the walk
+            dropped += 1
+        else:
+            note.add(msg)
+
+    stack: list[tuple[int, bytes]] = [(0, b"")]
+    while stack:
+        off, prefix = stack.pop()
+        where = f"export trie: node 0x{off:x}"
+        try:
+            info, kids, past = t.node(off, prefix)
+        except _Stop as e:
+            say(f"{where}: {e}")
+            t.taken[off : e.at] = b"\1" * (e.at - off)
+            continue
+        t.taken[off : t.at] = b"\1" * (t.at - off)
+        for x in past:
+            say(f"{where}: {x}")
+        for k in reversed(kids):  # walked in edge order
+            refs += 1
+            if refs <= MAX_TRIE_NODES:
+                stack.append(k)
+        if info is None:
+            continue
+        total += 1
+        if cut:
+            continue
+        if len(out) == MAX_EXPORTS:
+            cut = "exports"
+            continue
+        long_name = long_name or len(prefix) > MAX_NAME
+        row = _export(t.b, info, prefix[:MAX_NAME].decode("utf-8", "replace"), where, say)
+        if row is None:
+            continue
+        if not budget.take(row["name"], row["forwarder"]):
+            cut = "table_text"
+            continue
+        out.append(row)
+    if refs > MAX_TRIE_NODES:  # the total is the references found in the nodes walked
+        limits.append({"what": "export_trie_nodes", "shown": MAX_TRIE_NODES, "total": refs})
+    if long_name:
+        note.add(f"export trie: a symbol name is longer than {MAX_NAME} bytes; cut")
+    if dropped:
+        note.add(f"export trie: {dropped} more errors not listed")
+    if cut:
+        limits.append({"what": cut, "shown": len(out), "total": total})
+    return out
+
+
+def _export(
+    b: bytes, info: tuple[int, int], name: str, where: str, say: Callable[[str], None]
+) -> dict[str, Any] | None:
+    """One node's exported info [loader.h, the export-trie comment of struct dyld_info_command]: "a uleb128 containing
+    flags", then an offset "from the mach_header for the image", or for EXPORT_SYMBOL_FLAGS_REEXPORT "a uleb128 encoded
+    library ordinal, then a zero terminated UTF8 string" ("If the string is zero length ... with the same name"), or
+    for EXPORT_SYMBOL_FLAGS_STUB_AND_RESOLVER "two uleb128s: the stub offset and the resolver offset"."""
+    p, end = info
+    vals: list[int] = []
+    flags, p = _uleb(b, p, end)
+    if isinstance(flags, str):
+        say(f"{where}: flags uleb128 {flags}")
+        return None
+    if flags & ~_EXPORT_FLAGS:
+        say(f"{where}: flags 0x{flags:x} has bits loader.h does not name")
+    kind = _EXPORT_KINDS.get(flags & EXPORT_KIND_MASK)
+    if kind is None:
+        say(f"{where}: kind {flags & EXPORT_KIND_MASK} is not one loader.h names")
+    want = 2 if flags & (EXPORT_REEXPORT | EXPORT_STUB_AND_RESOLVER) == EXPORT_STUB_AND_RESOLVER else 1
+    for _ in range(want):
+        v, p = _uleb(b, p, end)
+        if isinstance(v, str):
+            say(f"{where}: exported info uleb128 {v}")
+            return None
+        vals.append(v)
+    row: dict[str, Any] = {"ordinal": None, "name": name, "rva": hexs(vals[0]), "forwarder": None}
+    if flags & EXPORT_REEXPORT:
+        q = b.find(0, p, end)
+        if q == -1:
+            say(f"{where}: re-export name has no NUL in the exported info")
+            q = end
+        other = b[p : min(q, p + MAX_NAME)].decode("utf-8", "replace")
+        row["rva"] = hexs(0)  # prosector's choice: loader.h gives a re-export no offset, and `rva` is required
+        row["forwarder"] = f"{vals[0]}:{other or name}"
+    elif want == 2:
+        row["resolver"] = hexs(vals[1])
+    if kind is not None and kind != "regular":
+        row["kind"] = kind
+    return row
 
 
 def _thin_base(fsize: int, errors: list[str]) -> dict[str, Any]:
@@ -790,7 +1168,9 @@ def layout_thin(data: bytes, budget: Budget) -> dict[str, Any]:
         limits.append({"what": "fileset_entries", "shown": MAX_DATA_REGIONS, "total": len(h.filesets)})
     for i, fe in enumerate(h.filesets[:MAX_DATA_REGIONS]):
         fid = f"fse:{i}"
-        attrs = {"vmaddr": hexs(fe.vmaddr), "fileoff": hexs(fe.fileoff)}
+        # fileset_entry_command states no size: the extent shown is prosector's choice, the member's own header
+        attrs = {"vmaddr": hexs(fe.vmaddr), "fileoff": hexs(fe.fileoff),
+                 "extent": "the member's mach header and load commands (fileset_entry_command states no size)"}  # fmt: skip
         f = mem = None
         if fe.fileoff >= fsize:
             errs.add(f"{fid}: fileoff 0x{fe.fileoff:x} is past the end of the file")
@@ -808,6 +1188,8 @@ def layout_thin(data: bytes, budget: Budget) -> dict[str, Any]:
     gaps_and_overlay(covered, fsize, regions, limits)
     regions.sort(key=sort_key)
 
+    imps = imports(data, h, errs, limits, budget)
+    exps = exports(data, h, errs, limits, budget)
     entry = _entry(h, errs)
     model = _thin_base(fsize, [])
     model.update({
@@ -829,6 +1211,8 @@ def layout_thin(data: bytes, budget: Budget) -> dict[str, Any]:
         },
         "regions": regions,
         "mappings": mappings,
+        "imports": imps,
+        "exports": exps,
         "limits": limits,
         "errors": errs.result(),
     })  # fmt: skip

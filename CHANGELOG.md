@@ -3,6 +3,15 @@
 One version for the whole repository (the Python packages format-inspector, disassembler, content-reader and prosector,
 and the viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 
+## Unreleased
+
+### Added
+- Mach-O and universal (fat) file support: `format-inspector/layout@3` and `disassembler/listing@3`, with `--slice N` on
+  `inspect` and `disasm` to read one member of a universal file. The report page shows a Mach-O file's segments,
+  sections, dylibs, imports and exports. The rules follow Apple's published headers.
+- The site gets a macOS demo report (a universal file built on a macOS runner), and CI builds it with clang, thins it
+  with lipo and checks that each slice's model equals the model of the thinned file.
+
 ## 0.4.0 (2026-12-18)
 
 ### Added

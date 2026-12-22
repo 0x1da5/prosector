@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
 from elfbuild import Spec, build
 
 SCHEMA_FILE = Path(__file__).parent.parent / "schema" / "listing-1.schema.json"
@@ -81,7 +82,14 @@ def test_cli_time_budget_is_a_finite_number_of_seconds_above_0(tmp_path: Path) -
 
 
 def _check(schema: dict[str, Any], value: Any, defs: dict[str, Any], where: str) -> None:
-    """A small structural check: types, required keys, no unknown keys, array items."""
+    """A small structural check: types, required keys, no unknown keys, array items, `not`."""
+    if "not" in schema:
+        try:
+            _check(schema["not"], value, defs, where)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError(f"{where}: matches a shape it must not have")
     if "$ref" in schema:
         _check(defs[schema["$ref"].split("/")[-1]], value, defs, where)
         return
@@ -317,3 +325,6 @@ def test_models_match_the_schema_3() -> None:
         {"index": 0, "listing": thin, "reason": None}, {"index": 1, "listing": None, "reason": "cut"},
     ]}  # fmt: skip
     _check(schema, fat, defs, "")
+    _check(defs["thin"], thin, defs, "")
+    with pytest.raises(AssertionError, match="must not have"):
+        _check(defs["thin"], fat, defs, "")  # a member's listing has no slices of its own

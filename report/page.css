@@ -25,6 +25,20 @@ body {
 .r-tabs [role=tab]:hover { color: var(--r-fg); }
 .r-tabs [role=tab][aria-selected=true] { color: var(--r-fg); border-bottom-color: var(--r-accent); }
 .r-tabs [role=tab]:focus-visible, .r-views button:focus-visible { outline: 2px solid var(--r-accent); outline-offset: 2px; }
+/* a universal file's member switch, above the tabs: one pressed-looking tab per member */
+.r-slices { display: flex; flex-wrap: wrap; gap: 0; margin-top: clamp(12px, 1.6vw, 22px); }
+.r-slices [role=tab] {
+  font: inherit; font-family: var(--r-mono); font-size: .92em; color: var(--r-muted); background: var(--r-panel);
+  border: 1px solid var(--r-line); padding: 4px 14px; cursor: pointer;
+}
+.r-slices [role=tab] + [role=tab] { border-left: 0; }
+.r-slices [role=tab]:first-child { border-radius: 6px 0 0 6px; }
+.r-slices [role=tab]:last-child { border-radius: 0 6px 6px 0; }
+.r-slices [role=tab][aria-selected=true] { color: var(--r-bg); background: var(--r-accent); border-color: var(--r-accent); font-weight: 600; }
+.r-slices [role=tab]:focus-visible { outline: 2px solid var(--r-accent); outline-offset: 2px; }
+/* the container's map above the chosen member's */
+.r-container { padding-bottom: 10px; border-bottom: 1px dashed var(--r-line); }
+.r-container > .r-cap { margin-top: 0; }
 .r-panel { padding-top: 12px; }
 .r-panel > * + * { margin-top: 14px; }
 /* Anatomy: the regions table beside the selected region's fields (stacked when narrow) */
