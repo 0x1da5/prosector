@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from format_inspector import SCHEMA_2 as LAYOUT_2
@@ -17,7 +18,6 @@ from .space import Space
 
 INDEX_EVERY = 1024  # lines between index points
 MAX_ERRORS = 200
-MAX_SLICES = 16  # a universal file's members listed (format-inspector reads as many)
 
 
 @dataclass(frozen=True)
@@ -108,15 +108,34 @@ def _member(data: bytes, item: Any, caps: walk.Caps) -> tuple[Listing | None, st
     return _thin(data[off : off + size], cast("dict[str, Any]", lay), caps), reason
 
 
+# Ruling W: the caps a universal listing shares across its members (each member gets what the earlier ones left)
+SHARED = ("instructions", "blocks", "listing_bytes", "gaps", "indirect", "conflicts", "roots", "time_s")
+
+
+def _used(r: Listing) -> dict[str, int]:
+    """What one member's listing spent of the shared caps."""
+    m = r.model
+    return {"instructions": m["instructions"], "blocks": len(m["blocks"]), "listing_bytes": len(r.tsv),
+            "gaps": len(m["gaps"]), "indirect": len(m["indirect"]), "conflicts": len(m["conflicts"]),
+            "roots": len(m["roots"])}  # fmt: skip
+
+
 def _universal(data: bytes, lm: dict[str, Any], caps: walk.Caps, n: int | None) -> Listing:
     """A universal file: the container listing (no roots or blocks of its own; `slices`, one listing per member), or
-    member `n`'s listing."""
+    member `n`'s listing. The members share one set of caps and one deadline (Ruling W)."""
     sid = _sid(lm)
     raw = lm.get("slices")
-    items = cast("list[Any]", raw)[:MAX_SLICES] if isinstance(raw, list) else []
+    items = cast("list[Any]", raw) if isinstance(raw, list) else []
+    lm_limits = lm.get("limits")
+    # format-inspector reads the first members only and says so in `limits` (`slices`)
+    capped = [d for x in (cast("list[Any]", lm_limits) if isinstance(lm_limits, list) else [])
+              if isinstance(x, dict) and (d := cast("dict[str, Any]", x)).get("what") == "slices"
+              and isinstance(d.get("shown"), int) and isinstance(d.get("total"), int)]  # fmt: skip
+    total = capped[0]["total"] if capped else None
     if n is not None:
         if not 0 <= n < len(items):
-            raise ValueError(f"slice {n} is out of range: the file has {len(items)} slices")
+            members = total if isinstance(total, int) else len(items)
+            raise ValueError(f"slice {n} is out of range: {len(items)} of {members} members read")
         got, reason = _member(data, items[n], caps)
         if got is not None:
             return got
@@ -124,14 +143,29 @@ def _universal(data: bytes, lm: dict[str, Any], caps: walk.Caps, n: int | None) 
         out["reason"] = reason
         return Listing(out, b"", _empty_index())
     out = _base("macho-fat", sid)
+    for x in capped[:1]:
+        out["limits"].append({"what": "slices", "shown": x["shown"], "total": total})
+    deadline = None if caps.time_s is None else time.monotonic() + caps.time_s
+    spent: dict[str, int] = dict.fromkeys(SHARED[:-1], 0)
+    ran_out: set[str] = set()
     slices: list[dict[str, Any]] = []
     for i, item in enumerate(items):
-        got, reason = _member(data, item, caps)
         idx = cast("dict[str, Any]", item).get("index") if isinstance(item, dict) else None
         index = idx if isinstance(idx, int) and not isinstance(idx, bool) and idx >= 0 else i
+        left = {k: max(getattr(caps, k) - v, 0) for k, v in spent.items()}
+        if deadline is not None:
+            left["time_s"] = max(deadline - time.monotonic(), 0.0)
+        got, reason = _member(data, item, replace(caps, **left))
+        if got is not None:
+            for k, v in _used(got).items():
+                spent[k] += v
+            for x in got.model["limits"]:
+                what = x["what"]
+                if what in SHARED and what not in ran_out:  # the member where a shared cap ran out
+                    ran_out.add(what)
+                    out["limits"].append({"what": what, "shown": getattr(caps, what), "total": None})
+                    out["errors"].append(f"slice {index}: the {what} cap shared by every member ran out here")
         slices.append({"index": index, "listing": None if got is None else got.model, "reason": reason})
-    if isinstance(raw, list) and len(cast("list[Any]", raw)) > MAX_SLICES:
-        out["limits"].append({"what": "slices", "shown": MAX_SLICES, "total": len(cast("list[Any]", raw))})
     out["slices"] = slices
     return Listing(out, b"", _empty_index())
 
@@ -219,6 +253,8 @@ def _thin(data: bytes, lm: dict[str, Any], caps: walk.Caps) -> Listing:
         errors.append(f"{outside} roots point outside the executable mapped bytes (not walked)")
     if hidden:
         errors.append(f"{hidden} roots point into an encrypted range (not walked)")
+    if space.encrypted_bytes:  # design: an encrypted range is not walked; of its executable bytes, none listed
+        limits.append({"what": "encrypted", "shown": 0, "total": space.encrypted_bytes})
 
     res = walk.run(data, arch, space, walk_roots, caps)
     if res.stopped is not None:

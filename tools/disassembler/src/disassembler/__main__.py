@@ -12,7 +12,7 @@ import json
 import os
 import sys
 
-from format_inspector import read_file, shown
+from format_inspector import layout, read_file, shown
 
 from ._meta import __version__
 from .listing import disassemble
@@ -65,14 +65,15 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as e:
         print(f"disassembler: cannot read {shown(args.path)}: {e.strerror or e}", file=sys.stderr)
         return 2
-    try:
-        result = disassemble(data, caps=Caps(time_s=args.time_budget), schema=args.schema, slice=args.slice)
-    except ValueError as e:  # no member N, or not a universal file
-        print(f"disassembler: {e}", file=sys.stderr)
-        return 2
-    if result.model.get("format") == "macho-fat" and (args.tsv or args.idx):
+    lm = layout(data, args.schema)
+    if lm.get("format") == "macho-fat" and args.slice is None and (args.tsv or args.idx):  # checked before the walk
         print("disassembler: a universal file has one listing per member: --tsv and --idx need --slice N",
               file=sys.stderr)  # fmt: skip
+        return 2
+    try:
+        result = disassemble(data, model=lm, caps=Caps(time_s=args.time_budget), slice=args.slice)
+    except ValueError as e:  # no member N, or not a universal file
+        print(f"disassembler: {e}", file=sys.stderr)
         return 2
     idx = json.dumps(result.index, sort_keys=True) + "\n"
     for path, body in ((args.tsv, result.tsv), (args.idx, idx.encode())):

@@ -125,6 +125,7 @@ class Space:
         self._starts = [s.vstart for s in spans]
         self._hidden = hidden
         self._hidden_starts = [s.vstart for s in hidden]
+        self.encrypted_bytes = sum(s.vend - s.vstart for s in hidden)  # executable mapped bytes not walked
 
     def find(self, vaddr: int) -> Span | None:
         i = bisect.bisect_right(self._starts, vaddr) - 1

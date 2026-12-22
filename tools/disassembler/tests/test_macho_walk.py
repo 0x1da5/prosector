@@ -1,7 +1,7 @@
 """The walk on Mach-O files and universal files, built with struct by format-inspector's `machogen` (its tests folder is
 on the path through conftest.py). Each rule's test names the Apple header it follows ([loader.h …], [nlist.h …],
-[machine.h …], [fat.h …]). Exports and universal containers are written into the model by hand here, as the readers
-that make them would (`exports[]` with offsets from `macho.header_addr`; `slices[]` with each member's own model)."""
+[machine.h …], [fat.h …]). Most tests write `exports[]` into the model by hand (offsets from `macho.header_addr`, as
+the export-trie reader gives them); one reads a real trie. Universal files are built with `machogen.universal`."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
+import machogen as mg
 import pytest
 from machogen import CPU_ARM, CPU_ARM64, CPU_ARM64_32, CPU_PPC, CPU_X86, LC_DYLD_CHAINED_FIXUPS, LC_UNIXTHREAD, G
 from test_cli_schema import SCHEMA_FILE_3, _check
@@ -46,6 +47,7 @@ def thin(
     g: G | None = None, *, cputype: int | None = None, cpusubtype: int = 3, isa: dict[str, bytes] = X86,
     init: list[int] | None = None, offsets: bool = False, routines: bool = True, thread: bool = False,
     main: bool = True, chained: bool = False, crypt: tuple[int, int] | None = None, nsyms: int | None = None,
+    trie: bytes | None = None,
 ) -> bytes:  # fmt: skip
     """__PAGEZERO; __TEXT (file 0..0x2000, r-x) with __text at +0x1000; __DATA (file 0x2000, rw-) with
     __mod_init_func at +0 and __init_offsets at +0x100; __LINKEDIT (file 0x3000) with a symbol table of 3 entries
@@ -81,6 +83,8 @@ def thin(
         cmds.append(g.linkedit(LC_DYLD_CHAINED_FIXUPS, 0x3180, 0x20))
     if crypt is not None:
         cmds.append(g.encryption(crypt[0], crypt[1], 1))
+    if trie is not None:
+        cmds.append(g.linkedit(mg.LC_DYLD_EXPORTS_TRIE, 0x3140, len(trie)))
     ptrs = b"".join(g.pack(g.w, p) for p in init)
     if g.bits == 64:  # [nlist.h struct nlist_64]: n_strx, n_type, n_sect, n_desc, n_value
         nl = lambda s, t, n, v: g.pack("IBBHQ", s, t, n, 0, v)  # noqa: E731
@@ -90,7 +94,7 @@ def thin(
     strs = b"\0_f\0_l\0_u\0"
     return g.file(cmds, cputype=cputype, cpusubtype=cpusubtype, size=0x3200,
                   extra=[(0x1000, text(isa)), (0x2000, ptrs), (0x2100, b"\x10\0\0\0"), (0x3000, syms),
-                         (0x3100, strs)])  # fmt: skip
+                         (0x3100, strs), (0x3140, trie or b"")])  # fmt: skip
 
 
 def exports(m: dict[str, Any], items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -205,6 +209,31 @@ def test_lc_unixthread_alone_is_the_entry_with_no_thread_root() -> None:
     assert not [x for x in m["roots"] if x["kind"] == "thread"]
 
 
+def test_arm64_32_lc_unixthread_gives_no_pc() -> None:
+    """[machine.h CPU_TYPE_ARM64_32] with [loader.h LC_UNIXTHREAD]: the headers do not say which thread state it uses
+    (Ruling Q), so its PC is neither a `thread` root beside LC_MAIN nor the entry without it."""
+    g = G(bits=32)
+    m = disassemble(thin(g, cputype=CPU_ARM64_32, cpusubtype=1, isa=A64, thread=True)).model
+    assert not [x for x in m["roots"] if x["kind"] == "thread"]
+    assert (hex(T32 + 0x1000), "entry", None) in roots(m)
+    m = disassemble(thin(g, cputype=CPU_ARM64_32, cpusubtype=1, isa=A64, thread=True, main=False)).model
+    assert not [x for x in m["roots"] if x["kind"] in ("thread", "entry")]
+    assert hex(T32 + 0x1060) not in {x["vaddr"] for x in m["roots"]}
+
+
+def test_exports_from_a_real_trie() -> None:
+    """[loader.h EXPORT_SYMBOL_FLAGS_STUB_AND_RESOLVER]: the stub and the resolver are both roots; [loader.h
+    EXPORT_SYMBOL_FLAGS_REEXPORT, EXPORT_SYMBOL_FLAGS_KIND_THREAD_LOCAL, EXPORT_SYMBOL_FLAGS_KIND_ABSOLUTE]: not code."""
+    blob = mg.trie({"_e": mg.regular(0x1010), "_s": mg.stub_resolver(0x1020, 0x1050), "_r": mg.reexport(1, "_x"),
+                    "_t": mg.regular(0x1070, mg.EXPORT_THREAD_LOCAL), "_a": mg.regular(0x1070, mg.EXPORT_ABSOLUTE)})  # fmt: skip
+    m = disassemble(thin(trie=blob)).model
+    valid3(m)
+    t = T + 0x1000
+    assert {x for x in roots(m) if x[1] == "export"} == {(hex(t + 0x10), "export", "_e"),
+                                                          (hex(t + 0x20), "export", "_s"),
+                                                          (hex(t + 0x50), "export", "_s")}  # fmt: skip
+
+
 def test_chained_fixups_init_pointers_are_a_limit_not_roots() -> None:
     """[loader.h LC_DYLD_CHAINED_FIXUPS]: the S_MOD_INIT_FUNC_POINTERS slots hold chained fixups, not decoded."""
     m = disassemble(thin(chained=True)).model
@@ -246,6 +275,7 @@ def test_a_root_inside_an_encrypted_range_is_not_walked() -> None:
     m = r.model
     valid3(m)
     assert any("encrypted" in e and "not walked" in e for e in m["errors"])
+    assert {"what": "encrypted", "shown": 0, "total": 0x20} in m["limits"]  # Ruling V
     assert not {T + 0x1040, T + 0x1050} & walked(r)
     assert hex(T + 0x1040) not in {x["vaddr"] for x in m["roots"]}
     assert m["executable_bytes"] == disassemble(thin()).model["executable_bytes"] - 0x20
@@ -267,55 +297,80 @@ def test_hostile_model_parts_give_no_exception() -> None:
         valid3(disassemble(data, model={**layout(data), "exports": junk}).model)
 
 
-# [fat.h struct fat_header, struct fat_arch]: big-endian magic, nfat_arch, then cputype, cpusubtype, offset, size, align
-FAT_MAGIC = 0xCAFEBABE
-
-
-def universal() -> tuple[bytes, dict[str, Any], list[bytes]]:
-    a, b = thin(), thin(cputype=CPU_ARM64, cpusubtype=0, isa=A64)
-    at = [0x1000, 0x1000 + 0x4000]
-    head = struct.pack(">II", FAT_MAGIC, 2) + struct.pack(">5I", 0x01000007, 3, at[0], len(a), 12)
-    head += struct.pack(">5I", CPU_ARM64, 0, at[1], len(b), 12)
-    data = head.ljust(at[0], b"\0") + a.ljust(at[1] - at[0], b"\0") + b
-    container = {
-        "schema": "format-inspector/layout@3", "format": "macho-fat", "file_size": len(data), "regions": [],
-        "mappings": [], "entry": None, "errors": [], "limits": [],
-        "slices": [
-            {"index": 0, "cputype": "X86_64", "cpusubtype": "X86_64_ALL", "offset": at[0], "size": len(a), "align": 12,
-             "layout": exports(layout(a), EXPORTS), "reason": None},
-            {"index": 1, "cputype": "ARM64", "cpusubtype": "ARM64_ALL", "offset": at[1], "size": len(b), "align": 12,
-             "layout": layout(b), "reason": None},
-        ],
-    }  # fmt: skip
-    return data, container, [a, b]
+def universal(n: int = 2) -> tuple[bytes, dict[str, Any], list[bytes]]:
+    """[fat.h struct fat_header, struct fat_arch]: an x86_64 member then arm64 members, read by format-inspector."""
+    members = [thin(), *[thin(cputype=CPU_ARM64, cpusubtype=0, isa=A64)] * (n - 1)]
+    data = mg.universal(members)
+    return data, layout(data), members
 
 
 def test_universal_container_listing_holds_one_thin_listing_per_member() -> None:
     """[fat.h struct fat_arch]: each member is "this object file" at offset/size; its listing is the listing of the
     member's bytes (design Ruling 8), equal to the thin file's."""
     data, lm, members = universal()
-    r = disassemble(data, model=lm)
+    r = disassemble(data)
     m = r.model
     valid3(m)
     assert m["format"] == "macho-fat" and m["roots"] == [] and m["blocks"] == [] and r.tsv == b""
-    assert [s["index"] for s in m["slices"]] == [0, 1]
-    assert m["slices"][0]["listing"] == disassemble(members[0], model=lm["slices"][0]["layout"]).model
+    assert [s["index"] for s in m["slices"]] == [0, 1] and m["limits"] == [] and m["errors"] == []
+    assert m["slices"][0]["listing"] == disassemble(members[0]).model
     assert m["slices"][1]["listing"] == disassemble(members[1]).model
     assert m["slices"][1]["listing"]["arch"] == "aarch64" and m["slices"][0]["reason"] is None
+    assert disassemble(data, model=lm).model == m
 
 
 def test_slice_n_is_the_thin_listing_of_member_n() -> None:
     """[fat.h struct fat_arch]: `slice=N` gives member N's own listing, its text and index too."""
-    data, lm, members = universal()
-    r1, thin1 = disassemble(data, model=lm, slice=1), disassemble(members[1])
+    data, _, members = universal()
+    r1, thin1 = disassemble(data, slice=1), disassemble(members[1])
     assert (r1.model, r1.tsv, r1.index) == (thin1.model, thin1.tsv, thin1.index)
     valid3(r1.model)
-    with pytest.raises(ValueError, match="slice 2"):
-        disassemble(data, model=lm, slice=2)
+    with pytest.raises(ValueError, match="slice 2 is out of range: 2 of 2 members read"):
+        disassemble(data, slice=2)
     with pytest.raises(ValueError, match="slice"):
-        disassemble(data, model=lm, slice=-1)
+        disassemble(data, slice=-1)
     with pytest.raises(ValueError, match="universal"):
         disassemble(members[0], slice=0)
+
+
+def test_members_past_the_layout_cap_are_a_limit_of_the_listing() -> None:
+    """[fat.h struct fat_header] nfat_arch 17: format-inspector reads 16 members and says so; the listing keeps it."""
+    data = mg.universal([thin()] * 17, align=4)
+    m = disassemble(data).model
+    valid3(m)
+    assert len(m["slices"]) == 16 and m["limits"] == [{"what": "slices", "shown": 16, "total": 17}]
+    with pytest.raises(ValueError, match="slice 16 is out of range: 16 of 17 members read"):
+        disassemble(data, slice=16)
+
+
+@pytest.mark.parametrize("cap", ["instructions", "blocks", "listing_bytes"])
+def test_members_share_one_set_of_caps(cap: str) -> None:
+    """Ruling W: the members of a universal file share the caps; each gets what the earlier ones left, and the
+    container names the member where a cap ran out."""
+    data, _, members = universal(4)
+    alone = [disassemble(x) for x in members]
+    used = min({"instructions": r.model["instructions"], "blocks": len(r.model["blocks"]),
+                "listing_bytes": len(r.tsv)}[cap] for r in alone)  # fmt: skip
+    small = Caps(**{cap: used - 1})  # every member alone would hit it
+    assert all(any(x["what"] == cap for x in disassemble(mb, caps=small).model["limits"]) for mb in members)
+    m = disassemble(data, caps=small).model
+    valid3(m)
+    lists = [s["listing"] for s in m["slices"]]
+    spent = {"instructions": sum(x["instructions"] for x in lists), "blocks": sum(len(x["blocks"]) for x in lists),
+             "listing_bytes": sum(disassemble(data, slice=i, caps=Caps(instructions=x["instructions"])).index["bytes"]
+                                  for i, x in enumerate(lists))}[cap]  # fmt: skip
+    assert spent <= used - 1
+    assert {"what": cap, "shown": used - 1, "total": None} in m["limits"]
+    assert f"slice 0: the {cap} cap shared by every member ran out here" in m["errors"]
+    assert all(any(y["what"] == cap for y in x["limits"]) for x in lists[1:])  # nothing left for the others
+
+
+def test_members_share_one_deadline() -> None:
+    """Ruling W: `time_s` is a total for the call; the members after it ran out walk nothing."""
+    data, _, _ = universal(4)
+    m = disassemble(data, caps=Caps(time_s=1e-9)).model
+    assert {"what": "time_s", "shown": 1e-9, "total": None} in m["limits"]
+    assert sum(s["listing"]["instructions"] for s in m["slices"]) == 0
 
 
 def test_a_member_with_no_model_keeps_its_reason() -> None:
@@ -331,26 +386,31 @@ def test_hostile_container_parts_give_no_exception() -> None:
     data, lm, _ = universal()
     for junk in (None, 3, [None, {"layout": 5}, {"offset": "zz", "size": -1, "layout": {}}, {"offset": 10**12}]):
         valid3(disassemble(data, model={**lm, "slices": junk}).model)
+    valid3(disassemble(data, model={**lm, "limits": [None, {"what": "slices", "shown": "x"}]}).model)
 
 
 def test_cli_slice_and_universal_outputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                          capsys: pytest.CaptureFixture[str]) -> None:  # fmt: skip
     """`--slice N` prints member N's listing; on a thin file or out of range, exit 2; `--tsv`/`--idx` on a universal
-    file need `--slice`."""
-    data, lm, members = universal()
+    file need `--slice`, refused before any walk."""
+    data, _, members = universal()
     fat, one = tmp_path / "fat", tmp_path / "one"
     fat.write_bytes(data)
     one.write_bytes(members[0])
-    monkeypatch.setattr("disassembler.listing.layout", lambda d, s=None: lm if d == data else layout(d, s))
     assert main(["listing", str(fat), "--slice", "1", "--tsv", str(tmp_path / "t")]) == 0
     assert json.loads(capsys.readouterr().out) == disassemble(members[1]).model
     assert (tmp_path / "t").read_bytes() == disassemble(members[1]).tsv
     assert main(["listing", str(fat)]) == 0
     assert json.loads(capsys.readouterr().out)["format"] == "macho-fat"
-    for args in (["--tsv", str(tmp_path / "u")], ["--idx", str(tmp_path / "u")]):
-        assert main(["listing", str(fat), *args]) == 2
-        assert "--slice" in capsys.readouterr().err and not (tmp_path / "u").exists()
     assert main(["listing", str(fat), "--slice", "2"]) == 2
     assert "slice 2" in capsys.readouterr().err
     assert main(["listing", str(one), "--slice", "0"]) == 2
     assert "universal" in capsys.readouterr().err
+
+    def no_walk(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError("walked")
+
+    monkeypatch.setattr("disassembler.__main__.disassemble", no_walk)
+    for args in (["--tsv", str(tmp_path / "u")], ["--idx", str(tmp_path / "u")]):
+        assert main(["listing", str(fat), *args]) == 2
+        assert "--slice" in capsys.readouterr().err and not (tmp_path / "u").exists()

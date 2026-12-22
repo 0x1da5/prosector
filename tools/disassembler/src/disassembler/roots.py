@@ -408,7 +408,7 @@ def find_macho(data: bytes, model: dict[str, Any], *, max_symbols: int, max_root
         if t != "S_MOD_INIT_FUNC_POINTERS":
             continue
         if chained:
-            if not out.limits:
+            if not any(x["what"] == "init_pointers" for x in out.limits):
                 out.limits.append({"what": "init_pointers", "shown": 0, "total": None})
             out.errors.append(f"{sid}: the file has LC_DYLD_CHAINED_FIXUPS: pointers are chained fixups, not decoded")
             continue
