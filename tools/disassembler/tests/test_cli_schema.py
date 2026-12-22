@@ -215,5 +215,105 @@ def test_cli_schema_switch(tmp_path: Path) -> None:
     assert json.loads(_cli(str(p)).stdout)["schema"] == "disassembler/listing@1"
     assert json.loads(_cli("--schema", "1", str(p)).stdout)["schema"] == "disassembler/listing@1"
     assert json.loads(_cli("--schema", "2", str(p)).stdout)["schema"] == "disassembler/listing@2"
-    r = _cli("--schema", "3", str(p))
+    assert json.loads(_cli("--schema", "3", str(p)).stdout)["schema"] == "disassembler/listing@3"
+    r = _cli("--schema", "4", str(p))
     assert r.returncode == 2 and r.stdout == ""
+
+
+# -- listing@3 -------------------------------------------------------------------------------------------------------
+
+GOLDEN_PE = Path(__file__).parent / "golden" / "listing-v2-pe.json"
+SCHEMA_FILE_3 = Path(__file__).parent.parent / "schema" / "listing-3.schema.json"
+# [loader.h MH_MAGIC, MH_CIGAM, MH_MAGIC_64, MH_CIGAM_64]
+MACHO_MAGICS = (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe")
+NEEDS_3 = "a Mach-O file needs format-inspector/layout@3 (--schema 3)"
+
+
+def test_elf_and_pe_listing_defaults_unchanged() -> None:
+    from listing_cases import cases, pe_cases
+
+    from disassembler import disassemble
+
+    golden = json.loads(GOLDEN_PE.read_text())
+    got = pe_cases()
+    assert set(got) == set(golden)
+    for name, data in got.items():
+        for r in (disassemble(data), disassemble(data, schema=2)):
+            assert _masked(dict(r.model, tool=dict(r.model["tool"]))) == golden[name]["model"], name
+            assert r.tsv.decode() == golden[name]["tsv"], name
+            assert r.index == golden[name]["index"], name
+    elf = json.loads(GOLDEN.read_text())
+    for name, data in cases().items():
+        r = disassemble(data)
+        assert _masked(dict(r.model, tool=dict(r.model["tool"]))) == elf[name]["model"], name
+
+
+def test_listing3_is_default_content_with_new_id_for_elf_and_pe() -> None:
+    from listing_cases import cases, pe_cases
+
+    from disassembler import disassemble
+
+    for name, data in cases().items():
+        r1, r3 = disassemble(data), disassemble(data, schema=3)
+        assert r3.model["schema"] == "disassembler/listing@3", name
+        assert {**r3.model, "schema": "disassembler/listing@1"} == r1.model, name
+        assert (r3.tsv, r3.index) == (r1.tsv, r1.index), name
+    for name, data in pe_cases().items():
+        r2, r3 = disassemble(data), disassemble(data, schema=3)
+        assert r3.model["schema"] == "disassembler/listing@3", name
+        assert {**r3.model, "schema": "disassembler/listing@2"} == r2.model, name
+        assert (r3.tsv, r3.index) == (r2.tsv, r2.index), name
+
+
+def test_listing_schema_follows_a_layout3_model() -> None:
+    from listing_cases import cases
+
+    from disassembler import disassemble
+    from format_inspector import layout
+
+    data = cases()["x86"]
+    assert disassemble(data, model=layout(data, schema=3)).model["schema"] == "disassembler/listing@3"
+
+
+def test_schema1_and_2_on_macho_say_why_and_listing_follows() -> None:
+    """[loader.h MH_MAGIC, MH_CIGAM, MH_MAGIC_64, MH_CIGAM_64]."""
+    from disassembler import disassemble
+
+    for magic in MACHO_MAGICS:
+        data = magic + bytes(28)
+        for n in (1, 2):
+            m = disassemble(data, schema=n).model
+            assert m["schema"] == f"disassembler/listing@{n}" and m["reason"] == NEEDS_3 and m["blocks"] == []
+        assert disassemble(data).model["schema"] == "disassembler/listing@3"
+
+
+def test_listing3_schema_file_extends_listing2() -> None:
+    s2 = json.loads(SCHEMA_FILE_2.read_text())
+    s3 = json.loads(SCHEMA_FILE_3.read_text())
+    assert s3["$id"] == s3["properties"]["schema"]["const"] == "disassembler/listing@3"
+    assert set(s3["properties"]) == set(s2["properties"]) | {"slices"} and s3["required"] == s2["required"]
+    assert set(s3["properties"]["format"]["enum"]) == {"elf", "pe", "macho", "macho-fat", None}
+    r2, r3 = s2["$defs"]["root"]["properties"]["kind"]["enum"], s3["$defs"]["root"]["properties"]["kind"]["enum"]
+    assert set(r3) == set(r2) | {"thread"} and "init" in r2  # init exists since listing@1 (Ruling K)
+    f2 = s2["$defs"]["block"]["properties"]["from"]["properties"]["kind"]["enum"]
+    f3 = s3["$defs"]["block"]["properties"]["from"]["properties"]["kind"]["enum"]
+    assert set(f3) == set(f2) | {"thread"}
+    for k in set(s2["$defs"]) - {"root", "block"}:
+        assert s2["$defs"][k] == s3["$defs"][k]
+    assert set(s3["$defs"]) - set(s2["$defs"]) == {"slice", "thin"}
+
+
+def test_models_match_the_schema_3() -> None:
+    from listing_cases import cases, pe_cases
+
+    from disassembler import disassemble
+
+    schema = json.loads(SCHEMA_FILE_3.read_text())
+    defs = {**schema["$defs"], "#": schema}  # `_check` follows a $ref by its last path segment
+    for data in [*cases().values(), *pe_cases().values(), *(m + bytes(28) for m in MACHO_MAGICS)]:
+        _check(schema, disassemble(data, schema=3).model, defs, "")
+    thin = disassemble(build(Spec(code=b"\xc3")), schema=3).model
+    fat = {**disassemble(b"", schema=3).model, "format": "macho-fat", "slices": [
+        {"index": 0, "listing": thin, "reason": None}, {"index": 1, "listing": None, "reason": "cut"},
+    ]}  # fmt: skip
+    _check(schema, fat, defs, "")

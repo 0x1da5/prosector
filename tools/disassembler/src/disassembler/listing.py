@@ -1,4 +1,4 @@
-"""Builds the `disassembler/listing@1` / `@2` model, the listing text and its index from a walk."""
+"""Builds the `disassembler/listing@1` / `@2` / `@3` model, the listing text and its index from a walk."""
 
 from __future__ import annotations
 
@@ -6,11 +6,12 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from format_inspector import SCHEMA_2 as LAYOUT_2
+from format_inspector import SCHEMA_3 as LAYOUT_3
 from format_inspector import layout
 
 from . import _cs, roots, walk
 from ._model import hexint
-from ._meta import INDEX_SCHEMA, SCHEMA, SCHEMA_2, __version__
+from ._meta import INDEX_SCHEMA, SCHEMA, SCHEMA_2, SCHEMA_3, __version__
 from .arch import select, select_pe
 from .space import Space
 
@@ -73,11 +74,11 @@ def disassemble(
     schema: int | None = None,
 ) -> Listing:
     """The listing of `data`. `model` is its format-inspector layout model (computed with `schema` when not given).
-    The listing's schema follows the model's: a layout@2 model gives listing@2, any other listing@1. Never
-    raises on hostile input: problems go to `errors` / `limits`, and a file it cannot walk says why in `reason`."""
+    The listing's schema follows the model's: a layout@3 model gives listing@3, a layout@2 model listing@2, any other
+    listing@1. Never raises on hostile input: problems go to `errors` / `limits`, and a file it cannot walk says why in `reason`."""
     caps = caps or walk.Caps()
     lm = layout(data, schema) if model is None else model
-    sid = SCHEMA_2 if lm.get("schema") == LAYOUT_2 else SCHEMA
+    sid = SCHEMA_3 if lm.get("schema") == LAYOUT_3 else SCHEMA_2 if lm.get("schema") == LAYOUT_2 else SCHEMA
     fmt = lm.get("format")
     if fmt not in ("elf", "pe"):
         out = _base(None, sid)

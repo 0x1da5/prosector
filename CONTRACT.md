@@ -8,18 +8,31 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
 |---|---|---|
 | `format-inspector/layout@1` | `tools/format-inspector/schema/layout-1.schema.json` | `prosector inspect --json`, `python -m format_inspector layout`, `format_inspector.layout()` |
 | `format-inspector/layout@2` | `tools/format-inspector/schema/layout-2.schema.json` | the same, with `--schema 2` (always for a PE file) |
+| `format-inspector/layout@3` | `tools/format-inspector/schema/layout-3.schema.json` | the same, with `--schema 3` (always for a Mach-O or universal file) |
 | `content-reader/hashes@1` | `tools/content-reader/schema/hashes-1.schema.json` | `python -m content_reader hashes`, `content_reader.hashes()` |
 | `content-reader/strings@1` | `tools/content-reader/schema/strings-1.schema.json` | `python -m content_reader strings`, `content_reader.strings()` |
 | `disassembler/listing@1` | `tools/disassembler/schema/listing-1.schema.json` | `prosector disasm --json`, `python -m disassembler listing`, `disassembler.disassemble().model` |
 | `disassembler/listing@2` | `tools/disassembler/schema/listing-2.schema.json` | the same, with `--schema 2` (always for a PE file) |
+| `disassembler/listing@3` | `tools/disassembler/schema/listing-3.schema.json` | the same, with `--schema 3` (always for a Mach-O or universal file) |
 | `disassembler/listing-index@1` | described in `tools/disassembler/README.md` (The listing) | `--idx`, `disassemble().index` |
 
 - Every model names itself in its `schema` field. A reader names the one `@n` it understands and refuses any other.
-- **Which version is emitted.** An ELF file (or a file nothing recognises) gets `@1` unless `--schema 2` (`schema=2`) is
-  asked for; its `@2` model is its `@1` model with the new id. A PE file has no `@1` model (its region kinds, `format`
-  and `class` are `@2` values): it gets `@2` by default, and `--schema 1` on it gives an empty `@1`-shaped model whose
-  `errors` says a PE file needs `@2`. `listing@n` follows the `layout@n` it was walked from. The release that makes
-  `@2` the default for every file is a later one (see "How a new version arrives").
+- **Which version is emitted.** The default is by format: an ELF file (or a file nothing recognises) gets `@1`, a PE
+  file `@2`, a Mach-O or universal file `@3`. `--schema n` (`schema=n`, n = 1, 2 or 3) asks for one: an ELF file's `@2`
+  and `@3` models are its `@1` model with the new id, a PE file's `@3` model its `@2` model with the new id. A PE file
+  has no `@1` model (its region kinds, `format` and `class` are `@2` values) and a Mach-O file no `@1` or `@2` model:
+  asked for one, each gives an empty model of that schema whose `errors` says which schema the file needs.
+  `listing@n` follows the `layout@n` it was walked from. The release that makes `@3` the default for every file is a
+  later one (see "How a new version arrives").
+- `layout@3` is `layout@2` plus: `format` values `macho` and `macho-fat`; `class` values `MACHO32`, `MACHO64`, `FAT32`,
+  `FAT64`; the region kinds `mach_header`, `load_commands`, `linkedit_data`, `encrypted`, `fileset_entry`,
+  `fat_header`, `fat_arch_table`, `slice`, `fat_padding`; import kinds `weak`, `reexport`, `lazy`, `upward`, an
+  optional `weak` on an import entry, and any string as an import's `dll` (a Mach-O file also uses `(self)`,
+  `(dynamic lookup)`, `(executable)`, `(flat)`); an export's `ordinal` may be null, with the optional `resolver` and
+  `kind` (`regular`, `thread_local`, `absolute`); the optional objects `macho` and `slices` (a universal file's
+  members, each with its own `layout` model). A Mach-O model has no `page_size`.
+- `listing@3` is `listing@2` plus: `format` values `macho` and `macho-fat`; the walk root kind `thread`; the optional
+  `slices` (one listing per member of a universal file, which has no blocks or roots of its own).
 - The instruction listing (`--tsv`, `disassemble().tsv`: one tab-separated line per instruction, its columns in the
   disassembler README) belongs to `disassembler/listing@1`.
 - The JSON is the tool's own: `prosector … --json` hands over to the tool's CLI, so both print the same bytes.

@@ -19,7 +19,7 @@ def validate(inst: Any, schema: dict[str, Any], root: dict[str, Any], path: str 
     """Tiny stdlib validator: $ref, const, enum, type, required, properties, items, pattern, minimum, anyOf, if/then."""
     if "$ref" in schema:
         node: Any = root
-        for part in schema["$ref"].removeprefix("#/").split("/"):
+        for part in [p for p in schema["$ref"].removeprefix("#").split("/") if p]:
             node = node[part]
         return validate(inst, node, root, path)
     errs: list[str] = []

@@ -74,7 +74,7 @@ def test_pe_is_recognised_by_its_signature_only() -> None:
 
 def test_bad_schema_value_is_refused() -> None:
     with pytest.raises(ValueError):
-        layout(b"", schema=3)
+        layout(b"", schema=4)
 
 
 def test_both_schema_files_validate_the_outputs() -> None:
@@ -123,7 +123,7 @@ def test_cli_schema_switch(tmp_path: Path) -> None:
     assert json.loads(_cli(str(p)).stdout)["schema"] == ID1
     assert json.loads(_cli("--schema", "1", str(p)).stdout)["schema"] == ID1
     assert json.loads(_cli("--schema", "2", str(p)).stdout)["schema"] == ID2
-    r = _cli("--schema", "3", str(p))
+    r = _cli("--schema", "4", str(p))
     assert r.returncode == 2 and r.stdout == ""
     pe = tmp_path / "a.exe"
     pe.write_bytes(minimal_pe())

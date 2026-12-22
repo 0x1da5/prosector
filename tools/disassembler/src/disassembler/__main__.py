@@ -1,6 +1,6 @@
 """CLI: `python -m disassembler listing <path> [--tsv FILE] [--idx FILE] [--time-budget S]`.
 
-Prints the listing@1 (or, with --schema 2 or for a PE file, listing@2) model as JSON (sorted keys) on stdout; the instruction listing and its index go to the
+Prints the listing@1 (or, with --schema 2 or for a PE file, listing@2; with --schema 3 or for a Mach-O file, listing@3) model as JSON (sorted keys) on stdout; the instruction listing and its index go to the
 files named (they are not printed)."""
 
 from __future__ import annotations
@@ -45,9 +45,9 @@ def main(argv: list[str] | None = None) -> int:
     lp.add_argument(
         "--schema",
         type=int,
-        choices=(1, 2),
+        choices=(1, 2, 3),
         default=None,
-        help="listing schema version (default: 1 for an ELF file, 2 for a PE file)",
+        help="listing schema version (default: 1 for an ELF file, 2 for a PE file, 3 for a Mach-O file)",
     )
     lp.add_argument("--tsv", help="write the instruction listing here")
     lp.add_argument("--idx", help="write the listing index (JSON) here")

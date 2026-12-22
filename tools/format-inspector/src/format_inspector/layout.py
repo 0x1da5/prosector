@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import pe
-from ._meta import MAX_NAME, MAX_SECTION_REGIONS, SCHEMA, SCHEMA_2, __version__
+from ._meta import MAX_NAME, MAX_SECTION_REGIONS, SCHEMA, SCHEMA_2, SCHEMA_3, __version__
 from .elf import (
     ET_REL,
     PT_LOAD,
@@ -177,19 +177,37 @@ def _sort_key(r: Region) -> tuple[bool, int, int, str]:
     return (r["file"] is None, r["file"]["offset"] if r["file"] else 0, addr, r["id"])
 
 
+_MACHO_MAGICS = (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe")
+# [loader.h MH_MAGIC, MH_CIGAM, MH_MAGIC_64, MH_CIGAM_64]
+_SCHEMA_IDS = {1: SCHEMA, 2: SCHEMA_2, 3: SCHEMA_3}
+
+
 def layout(data: bytes, schema: int | None = None) -> dict[str, Any]:
-    """The layout model for `data`: `format-inspector/layout@1` for an ELF file (or what is not recognised) and
-    `@2` for a PE file. `schema=1` or `2` picks the schema (an ELF file's `@2` model is its `@1` model with the new id;
-    a PE file has no `@1` model and says so). Never raises on hostile input: problems go to `errors` / `limits`."""
-    if schema not in (None, 1, 2):
-        raise ValueError(f"schema must be 1 or 2, not {schema!r}")
+    """The layout model for `data`: `format-inspector/layout@1` for an ELF file (or what is not recognised), `@2` for
+    a PE file and `@3` for a Mach-O file. `schema` = 1, 2 or 3 picks the schema: an ELF file's `@2` and `@3` models are
+    its `@1` model with the new id, a PE file's `@3` model its `@2` model with the new id; a PE file has no `@1` model
+    and a Mach-O file no `@1` or `@2` model, and each says so. Never raises on hostile input: problems go to
+    `errors` / `limits`."""
+    if schema not in (None, 1, 2, 3):
+        raise ValueError(f"schema must be 1, 2 or 3, not {schema!r}")
+    if data[:4] in _MACHO_MAGICS:
+        if schema in (1, 2):
+            m = _base(len(data), ["a Mach-O file needs format-inspector/layout@3 (--schema 3)"])
+            m["schema"] = _SCHEMA_IDS[schema]
+            return m
+        m = _base(len(data), ["Mach-O reading lands in Task 2"])  # placeholder until the reader exists
+        m.update({"schema": SCHEMA_3, "format": "macho"})
+        return m
     if pe.is_pe(data):
         if schema == 1:
             return _base(len(data), ["a PE file needs format-inspector/layout@2 (--schema 2)"])
-        return _pe_layout(data)
+        m = _pe_layout(data)
+        if schema == 3:
+            m["schema"] = SCHEMA_3
+        return m
     m = _elf_layout(data)
-    if schema == 2:
-        m["schema"] = SCHEMA_2
+    if schema in (2, 3):
+        m["schema"] = _SCHEMA_IDS[schema]
     return m
 
 

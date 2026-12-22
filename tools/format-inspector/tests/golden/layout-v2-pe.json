@@ -1,0 +1,688 @@
+{
+ "pe32": {
+  "class": "PE32",
+  "endian": "little",
+  "entry": "0x401000",
+  "entry_region": "sec:0",
+  "errors": [],
+  "exports": [],
+  "file_size": 1028,
+  "format": "pe",
+  "imports": [],
+  "limits": [],
+  "machine": "0x14c",
+  "machine_name": "i386",
+  "mappings": [
+   {
+    "file": {
+     "offset": 0,
+     "size": 512
+    },
+    "mem": {
+     "addr": "0x400000",
+     "size": "0x200"
+    },
+    "segment": "headers",
+    "zero_fill": "0x0"
+   },
+   {
+    "file": {
+     "offset": 512,
+     "size": 16
+    },
+    "mem": {
+     "addr": "0x401000",
+     "size": "0x10"
+    },
+    "segment": "sec:0",
+    "zero_fill": "0x0"
+   }
+  ],
+  "page_size": 4096,
+  "parser": {
+   "name": "format-inspector",
+   "version": "*"
+  },
+  "pe": {
+   "dll": false,
+   "file_alignment": 512,
+   "image_base": "0x400000",
+   "section_alignment": 4096,
+   "size_of_headers": 512,
+   "size_of_image": "0x2000",
+   "subsystem": "WINDOWS_CUI"
+  },
+  "regions": [
+   {
+    "attrs": {
+     "e_lfanew": "0x80",
+     "mem_via": "headers"
+    },
+    "file": {
+     "offset": 0,
+     "size": 64
+    },
+    "id": "dos_header",
+    "kind": "dos_header",
+    "mem": {
+     "addr": "0x400000",
+     "size": "0x40"
+    },
+    "name": "MS-DOS header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "size_of_headers": "0x200"
+    },
+    "file": {
+     "offset": 0,
+     "size": 512
+    },
+    "id": "headers",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x400000",
+     "size": "0x200"
+    },
+    "name": "headers",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "headers"
+    },
+    "file": {
+     "offset": 64,
+     "size": 64
+    },
+    "id": "dos_stub",
+    "kind": "dos_stub",
+    "mem": {
+     "addr": "0x400040",
+     "size": "0x40"
+    },
+    "name": "MS-DOS stub",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "address_of_entry_point": "0x1000",
+     "characteristics": "0x102",
+     "dll_characteristics": "0x0",
+     "machine": "0x14c",
+     "magic": "0x10b",
+     "mem_via": "headers",
+     "number_of_rva_and_sizes": "0x10",
+     "number_of_sections": "0x1",
+     "size_of_optional_header": "0xe0"
+    },
+    "file": {
+     "offset": 128,
+     "size": 248
+    },
+    "id": "pe_header",
+    "kind": "pe_header",
+    "mem": {
+     "addr": "0x400080",
+     "size": "0xf8"
+    },
+    "name": "PE header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "headers",
+     "number_of_sections": "0x1"
+    },
+    "file": {
+     "offset": 376,
+     "size": 40
+    },
+    "id": "section_table",
+    "kind": "section_table",
+    "mem": {
+     "addr": "0x400178",
+     "size": "0x28"
+    },
+    "name": "Section table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "characteristic_names": [
+      "CNT_CODE",
+      "MEM_EXECUTE",
+      "MEM_READ"
+     ],
+     "characteristics": "0x60000020",
+     "index": 0,
+     "pointer_to_raw_data": "0x200",
+     "size_of_raw_data": "0x200",
+     "virtual_address": "0x1000",
+     "virtual_size": "0x10"
+    },
+    "file": {
+     "offset": 512,
+     "size": 512
+    },
+    "id": "sec:0",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x401000",
+     "size": "0x10"
+    },
+    "name": ".text",
+    "perms": "R-X"
+   },
+   {
+    "attrs": {},
+    "file": {
+     "offset": 1024,
+     "size": 4
+    },
+    "id": "range:overlay",
+    "kind": "overlay",
+    "mem": null,
+    "name": "overlay",
+    "perms": null
+   }
+  ],
+  "schema": "format-inspector/layout@2",
+  "type": "EXE"
+ },
+ "pe64_tables": {
+  "class": "PE32+",
+  "endian": "little",
+  "entry": "0x140001000",
+  "entry_region": "sec:0",
+  "errors": [],
+  "exports": [
+   {
+    "forwarder": null,
+    "name": "f1",
+    "ordinal": 1,
+    "rva": "0x1010"
+   },
+   {
+    "forwarder": "OTHER.fn",
+    "name": "fwd",
+    "ordinal": 2,
+    "rva": "0x2243"
+   }
+  ],
+  "file_size": 2048,
+  "format": "pe",
+  "imports": [
+   {
+    "dll": "KERNEL32.dll",
+    "entries": [
+     {
+      "hint": 0,
+      "name": "ExitProcess",
+      "ordinal": null
+     },
+     {
+      "hint": null,
+      "name": null,
+      "ordinal": 7
+     }
+    ],
+    "iat": "0x140002054",
+    "kind": "import"
+   },
+   {
+    "dll": "user32.dll",
+    "entries": [
+     {
+      "hint": null,
+      "name": null,
+      "ordinal": 3
+     }
+    ],
+    "iat": "0x14000207c",
+    "kind": "import"
+   }
+  ],
+  "limits": [],
+  "machine": "0x8664",
+  "machine_name": "AMD64",
+  "mappings": [
+   {
+    "file": {
+     "offset": 0,
+     "size": 512
+    },
+    "mem": {
+     "addr": "0x140000000",
+     "size": "0x200"
+    },
+    "segment": "headers",
+    "zero_fill": "0x0"
+   },
+   {
+    "file": {
+     "offset": 512,
+     "size": 33
+    },
+    "mem": {
+     "addr": "0x140001000",
+     "size": "0x21"
+    },
+    "segment": "sec:0",
+    "zero_fill": "0x0"
+   },
+   {
+    "file": {
+     "offset": 1024,
+     "size": 588
+    },
+    "mem": {
+     "addr": "0x140002000",
+     "size": "0x24c"
+    },
+    "segment": "sec:1",
+    "zero_fill": "0x0"
+   }
+  ],
+  "page_size": 4096,
+  "parser": {
+   "name": "format-inspector",
+   "version": "*"
+  },
+  "pe": {
+   "dll": true,
+   "file_alignment": 512,
+   "image_base": "0x140000000",
+   "section_alignment": 4096,
+   "size_of_headers": 512,
+   "size_of_image": "0x3000",
+   "subsystem": "WINDOWS_CUI"
+  },
+  "regions": [
+   {
+    "attrs": {
+     "e_lfanew": "0x80",
+     "mem_via": "headers"
+    },
+    "file": {
+     "offset": 0,
+     "size": 64
+    },
+    "id": "dos_header",
+    "kind": "dos_header",
+    "mem": {
+     "addr": "0x140000000",
+     "size": "0x40"
+    },
+    "name": "MS-DOS header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "size_of_headers": "0x200"
+    },
+    "file": {
+     "offset": 0,
+     "size": 512
+    },
+    "id": "headers",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x140000000",
+     "size": "0x200"
+    },
+    "name": "headers",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "headers"
+    },
+    "file": {
+     "offset": 64,
+     "size": 64
+    },
+    "id": "dos_stub",
+    "kind": "dos_stub",
+    "mem": {
+     "addr": "0x140000040",
+     "size": "0x40"
+    },
+    "name": "MS-DOS stub",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "address_of_entry_point": "0x1000",
+     "characteristics": "0x2022",
+     "dll_characteristics": "0x0",
+     "machine": "0x8664",
+     "magic": "0x20b",
+     "mem_via": "headers",
+     "number_of_rva_and_sizes": "0x10",
+     "number_of_sections": "0x2",
+     "size_of_optional_header": "0xf0"
+    },
+    "file": {
+     "offset": 128,
+     "size": 264
+    },
+    "id": "pe_header",
+    "kind": "pe_header",
+    "mem": {
+     "addr": "0x140000080",
+     "size": "0x108"
+    },
+    "name": "PE header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "headers",
+     "number_of_sections": "0x2"
+    },
+    "file": {
+     "offset": 392,
+     "size": 80
+    },
+    "id": "section_table",
+    "kind": "section_table",
+    "mem": {
+     "addr": "0x140000188",
+     "size": "0x50"
+    },
+    "name": "Section table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "characteristic_names": [
+      "CNT_CODE",
+      "MEM_EXECUTE",
+      "MEM_READ"
+     ],
+     "characteristics": "0x60000020",
+     "index": 0,
+     "pointer_to_raw_data": "0x200",
+     "size_of_raw_data": "0x200",
+     "virtual_address": "0x1000",
+     "virtual_size": "0x21"
+    },
+    "file": {
+     "offset": 512,
+     "size": 512
+    },
+    "id": "sec:0",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x140001000",
+     "size": "0x21"
+    },
+    "name": ".text",
+    "perms": "R-X"
+   },
+   {
+    "attrs": {
+     "index": 1,
+     "mem_via": "sec:1",
+     "rva": "0x2000",
+     "size": "0xba"
+    },
+    "file": {
+     "offset": 1024,
+     "size": 186
+    },
+    "id": "dir:import",
+    "kind": "data_dir",
+    "mem": {
+     "addr": "0x140002000",
+     "size": "0xba"
+    },
+    "name": "import",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "characteristic_names": [
+      "CNT_INITIALIZED_DATA",
+      "MEM_READ"
+     ],
+     "characteristics": "0x40000040",
+     "index": 1,
+     "pointer_to_raw_data": "0x400",
+     "size_of_raw_data": "0x400",
+     "virtual_address": "0x2000",
+     "virtual_size": "0x24c"
+    },
+    "file": {
+     "offset": 1024,
+     "size": 1024
+    },
+    "id": "sec:1",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x140002000",
+     "size": "0x24c"
+    },
+    "name": ".rdata",
+    "perms": "R--"
+   },
+   {
+    "attrs": {
+     "index": 0,
+     "mem_via": "sec:1",
+     "rva": "0x2200",
+     "size": "0x4c"
+    },
+    "file": {
+     "offset": 1536,
+     "size": 76
+    },
+    "id": "dir:export",
+    "kind": "data_dir",
+    "mem": {
+     "addr": "0x140002200",
+     "size": "0x4c"
+    },
+    "name": "export",
+    "perms": null
+   }
+  ],
+  "schema": "format-inspector/layout@2",
+  "type": "DLL"
+ },
+ "pe_bad_alignment": {
+  "class": "PE32+",
+  "endian": "little",
+  "entry": "0x140000000",
+  "entry_region": "headers",
+  "errors": [
+   "FileAlignment 0x3: the spec: it should be a power of 2 between 512 and 64 K, inclusive",
+   "SectionAlignment 0x10 is below the page size (4096) and FileAlignment 0x3 differs; the spec: FileAlignment must match SectionAlignment"
+  ],
+  "exports": [],
+  "file_size": 450,
+  "format": "pe",
+  "imports": [],
+  "limits": [],
+  "machine": "0x8664",
+  "machine_name": "AMD64",
+  "mappings": [
+   {
+    "file": {
+     "offset": 0,
+     "size": 432
+    },
+    "mem": {
+     "addr": "0x140000000",
+     "size": "0x1b0"
+    },
+    "segment": "headers",
+    "zero_fill": "0x0"
+   },
+   {
+    "file": {
+     "offset": 432,
+     "size": 16
+    },
+    "mem": {
+     "addr": "0x1400001b0",
+     "size": "0x10"
+    },
+    "segment": "sec:0",
+    "zero_fill": "0x0"
+   }
+  ],
+  "page_size": 4096,
+  "parser": {
+   "name": "format-inspector",
+   "version": "*"
+  },
+  "pe": {
+   "dll": false,
+   "file_alignment": 3,
+   "image_base": "0x140000000",
+   "section_alignment": 16,
+   "size_of_headers": 432,
+   "size_of_image": "0x1d0",
+   "subsystem": "WINDOWS_CUI"
+  },
+  "regions": [
+   {
+    "attrs": {
+     "e_lfanew": "0x80",
+     "mem_via": "headers"
+    },
+    "file": {
+     "offset": 0,
+     "size": 64
+    },
+    "id": "dos_header",
+    "kind": "dos_header",
+    "mem": {
+     "addr": "0x140000000",
+     "size": "0x40"
+    },
+    "name": "MS-DOS header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "size_of_headers": "0x1b0"
+    },
+    "file": {
+     "offset": 0,
+     "size": 432
+    },
+    "id": "headers",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x140000000",
+     "size": "0x1b0"
+    },
+    "name": "headers",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "headers"
+    },
+    "file": {
+     "offset": 64,
+     "size": 64
+    },
+    "id": "dos_stub",
+    "kind": "dos_stub",
+    "mem": {
+     "addr": "0x140000040",
+     "size": "0x40"
+    },
+    "name": "MS-DOS stub",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "address_of_entry_point": "0x0",
+     "characteristics": "0x22",
+     "dll_characteristics": "0x0",
+     "machine": "0x8664",
+     "magic": "0x20b",
+     "mem_via": "headers",
+     "number_of_rva_and_sizes": "0x10",
+     "number_of_sections": "0x1",
+     "size_of_optional_header": "0xf0"
+    },
+    "file": {
+     "offset": 128,
+     "size": 264
+    },
+    "id": "pe_header",
+    "kind": "pe_header",
+    "mem": {
+     "addr": "0x140000080",
+     "size": "0x108"
+    },
+    "name": "PE header",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "mem_via": "headers",
+     "number_of_sections": "0x1"
+    },
+    "file": {
+     "offset": 392,
+     "size": 40
+    },
+    "id": "section_table",
+    "kind": "section_table",
+    "mem": {
+     "addr": "0x140000188",
+     "size": "0x28"
+    },
+    "name": "Section table",
+    "perms": null
+   },
+   {
+    "attrs": {
+     "characteristic_names": [
+      "CNT_CODE",
+      "MEM_EXECUTE",
+      "MEM_READ"
+     ],
+     "characteristics": "0x60000020",
+     "index": 0,
+     "pointer_to_raw_data": "0x1b0",
+     "size_of_raw_data": "0x12",
+     "virtual_address": "0x1b0",
+     "virtual_size": "0x10"
+    },
+    "file": {
+     "offset": 432,
+     "size": 18
+    },
+    "id": "sec:0",
+    "kind": "segment",
+    "mem": {
+     "addr": "0x1400001b0",
+     "size": "0x10"
+    },
+    "name": ".text",
+    "perms": "R-X"
+   }
+  ],
+  "schema": "format-inspector/layout@2",
+  "type": "EXE"
+ },
+ "pe_truncated": {
+  "errors": [
+   "the COFF file header is cut off by the end of the file"
+  ],
+  "file_size": 144,
+  "format": "pe",
+  "mappings": [],
+  "regions": [],
+  "schema": "format-inspector/layout@2"
+ }
+}

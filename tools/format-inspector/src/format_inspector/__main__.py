@@ -21,9 +21,9 @@ def main(argv: list[str] | None = None) -> int:
     lp.add_argument(
         "--schema",
         type=int,
-        choices=(1, 2),
+        choices=(1, 2, 3),
         default=None,
-        help="layout schema version (default: 1 for an ELF file, 2 for a PE file)",
+        help="layout schema version (default: 1 for an ELF file, 2 for a PE file, 3 for a Mach-O file)",
     )
     args = ap.parse_args(argv)
     try:

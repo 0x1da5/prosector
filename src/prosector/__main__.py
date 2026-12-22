@@ -86,9 +86,9 @@ def _parser() -> argparse.ArgumentParser:
     ip.add_argument(
         "--schema",
         type=int,
-        choices=(1, 2),
+        choices=(1, 2, 3),
         default=None,
-        help="layout schema version (default: 1 for an ELF file, 2 for a PE file)",
+        help="layout schema version (default: 1 for an ELF file, 2 for a PE file, 3 for a Mach-O file)",
     )
     dp = sub.add_parser("disasm", help="the instructions a deterministic walk reaches from the file's walk roots")
     dp.add_argument("path")
@@ -96,9 +96,9 @@ def _parser() -> argparse.ArgumentParser:
     dp.add_argument(
         "--schema",
         type=int,
-        choices=(1, 2),
+        choices=(1, 2, 3),
         default=None,
-        help="listing schema version (default: 1 for an ELF file, 2 for a PE file)",
+        help="listing schema version (default: 1 for an ELF file, 2 for a PE file, 3 for a Mach-O file)",
     )
     dp.add_argument("--tsv", help="with --json: write the instruction listing here")
     dp.add_argument("--idx", help="with --json: write the listing index (JSON) here")

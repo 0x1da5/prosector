@@ -21,3 +21,17 @@ def cases() -> dict[str, bytes]:
         "not_elf": b"not an elf",
         "mz": b"MZ" + bytes(100),
     }
+
+
+def pe_cases() -> dict[str, bytes]:
+    """PE inputs whose `listing@2` output was recorded from 0.4.0 (golden/listing-v2-pe.json), built with struct only."""
+    from pegen import TEXT, build
+    from test_pe_walk import TEXT_RVA, X86_TEXT, x64_pe
+
+    text = [{"name": b".text", "data": bytes(X86_TEXT), "chars": TEXT}]
+    return {
+        "x64_dll": x64_pe(tls=[0x140000000 + TEXT_RVA + 0x30, 0], pdata=[TEXT_RVA + 0x40]),
+        "i386": build(plus=False, machine=0x14C, sections=text, entry=TEXT_RVA + 0x10, characteristics=0x102),
+        "no_code": build(),
+        "truncated": build()[:0x90],
+    }

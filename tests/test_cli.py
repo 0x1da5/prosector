@@ -260,6 +260,7 @@ def test_schema_switch_reaches_both_tools_and_both_forms(tmp_path: Path, capsys:
         ("inspect", ["layout"], "format-inspector/layout@1", "format-inspector/layout@2"),
         ("disasm", ["listing"], "disassembler/listing@1", "disassembler/listing@2"),
     ):
+        three = two.replace("@2", "@3")
         fn = format_inspector_cli.main if cmd == "inspect" else disassembler_cli.main
         assert one in run(capsys, main, [cmd, "--json", p])[1]  # the default is @1
         rc, out = run(capsys, main, [cmd, "--json", "--schema", "2", p])
@@ -267,8 +268,12 @@ def test_schema_switch_reaches_both_tools_and_both_forms(tmp_path: Path, capsys:
         assert out == run(capsys, fn, [*tool, "--schema", "2", p])[1]  # still the tool's own bytes
         assert one in run(capsys, main, [cmd, "--schema", "1", p])[1]
         assert two in run(capsys, main, [cmd, "--schema", "2", p])[1]
+        rc, out = run(capsys, main, [cmd, "--json", "--schema", "3", p])
+        assert rc == 0 and three in out
+        assert out == run(capsys, fn, [*tool, "--schema", "3", p])[1]
+        assert three in run(capsys, main, [cmd, "--schema", "3", p])[1]
         with pytest.raises(SystemExit) as e:
-            main([cmd, "--schema", "3", p])
+            main([cmd, "--schema", "4", p])
         assert e.value.code == 2
     capsys.readouterr()
     pe = tmp_path / "a.exe"

@@ -1,0 +1,291 @@
+{
+ "i386": {
+  "index": {
+   "bytes": 69,
+   "every": 1024,
+   "lines": 3,
+   "points": [
+    [
+     0,
+     512
+    ]
+   ],
+   "schema": "disassembler/listing-index@1"
+  },
+  "model": {
+   "arch": "x86",
+   "blocks": [
+    {
+     "count": 1,
+     "from": {
+      "kind": "section"
+     },
+     "offset": 512,
+     "size": 1,
+     "vaddr": "0x401000"
+    },
+    {
+     "count": 2,
+     "from": {
+      "kind": "entry"
+     },
+     "offset": 528,
+     "size": 2,
+     "vaddr": "0x401010"
+    }
+   ],
+   "capstone": "*",
+   "conflicts": [],
+   "errors": [],
+   "executable_bytes": 128,
+   "format": "pe",
+   "gaps": [
+    {
+     "offset": 513,
+     "size": 15
+    },
+    {
+     "offset": 530,
+     "size": 110
+    }
+   ],
+   "indirect": [],
+   "instructions": 3,
+   "limits": [],
+   "mode": "32 little",
+   "reason": null,
+   "roots": [
+    {
+     "kind": "section",
+     "name": ".text",
+     "offset": 512,
+     "vaddr": "0x401000"
+    },
+    {
+     "kind": "entry",
+     "offset": 528,
+     "vaddr": "0x401010"
+    }
+   ],
+   "schema": "disassembler/listing@2",
+   "tool": {
+    "name": "disassembler",
+    "version": "*"
+   },
+   "walked_bytes": 3
+  },
+  "tsv": "200\t401000\t1\tc3\tret\t\t-\n210\t401010\t1\t90\tnop\t\t-\n211\t401011\t1\tc3\tret\t\t-\n"
+ },
+ "no_code": {
+  "index": {
+   "bytes": 26,
+   "every": 1024,
+   "lines": 1,
+   "points": [
+    [
+     0,
+     512
+    ]
+   ],
+   "schema": "disassembler/listing-index@1"
+  },
+  "model": {
+   "arch": "x86",
+   "blocks": [
+    {
+     "count": 1,
+     "from": {
+      "kind": "section"
+     },
+     "offset": 512,
+     "size": 1,
+     "vaddr": "0x140001000"
+    }
+   ],
+   "capstone": "*",
+   "conflicts": [],
+   "errors": [
+    "1 roots point outside the executable mapped bytes (not walked)"
+   ],
+   "executable_bytes": 16,
+   "format": "pe",
+   "gaps": [
+    {
+     "offset": 513,
+     "size": 15
+    }
+   ],
+   "indirect": [],
+   "instructions": 1,
+   "limits": [],
+   "mode": "64 little",
+   "reason": null,
+   "roots": [
+    {
+     "kind": "section",
+     "name": ".text",
+     "offset": 512,
+     "vaddr": "0x140001000"
+    }
+   ],
+   "schema": "disassembler/listing@2",
+   "tool": {
+    "name": "disassembler",
+    "version": "*"
+   },
+   "walked_bytes": 1
+  },
+  "tsv": "200\t140001000\t1\tc3\tret\t\t-\n"
+ },
+ "truncated": {
+  "index": {
+   "bytes": 0,
+   "every": 1024,
+   "lines": 0,
+   "points": [],
+   "schema": "disassembler/listing-index@1"
+  },
+  "model": {
+   "arch": null,
+   "blocks": [],
+   "capstone": "*",
+   "conflicts": [],
+   "errors": [],
+   "executable_bytes": 0,
+   "format": "pe",
+   "gaps": [],
+   "indirect": [],
+   "instructions": 0,
+   "limits": [],
+   "mode": null,
+   "reason": "the COFF file header is cut off by the end of the file",
+   "roots": [],
+   "schema": "disassembler/listing@2",
+   "tool": {
+    "name": "disassembler",
+    "version": "*"
+   },
+   "walked_bytes": 0
+  },
+  "tsv": ""
+ },
+ "x64_dll": {
+  "index": {
+   "bytes": 182,
+   "every": 1024,
+   "lines": 7,
+   "points": [
+    [
+     0,
+     512
+    ]
+   ],
+   "schema": "disassembler/listing-index@1"
+  },
+  "model": {
+   "arch": "x86",
+   "blocks": [
+    {
+     "count": 1,
+     "from": {
+      "kind": "entry"
+     },
+     "offset": 512,
+     "size": 1,
+     "vaddr": "0x140001000"
+    },
+    {
+     "count": 2,
+     "from": {
+      "kind": "export"
+     },
+     "offset": 528,
+     "size": 2,
+     "vaddr": "0x140001010"
+    },
+    {
+     "count": 2,
+     "from": {
+      "kind": "tls"
+     },
+     "offset": 560,
+     "size": 2,
+     "vaddr": "0x140001030"
+    },
+    {
+     "count": 2,
+     "from": {
+      "kind": "exception"
+     },
+     "offset": 576,
+     "size": 2,
+     "vaddr": "0x140001040"
+    }
+   ],
+   "capstone": "*",
+   "conflicts": [],
+   "errors": [],
+   "executable_bytes": 128,
+   "format": "pe",
+   "gaps": [
+    {
+     "offset": 513,
+     "size": 15
+    },
+    {
+     "offset": 530,
+     "size": 30
+    },
+    {
+     "offset": 562,
+     "size": 14
+    },
+    {
+     "offset": 578,
+     "size": 62
+    }
+   ],
+   "indirect": [],
+   "instructions": 7,
+   "limits": [],
+   "mode": "64 little",
+   "reason": null,
+   "roots": [
+    {
+     "kind": "entry",
+     "offset": 512,
+     "vaddr": "0x140001000"
+    },
+    {
+     "kind": "section",
+     "name": ".text",
+     "offset": 512,
+     "vaddr": "0x140001000"
+    },
+    {
+     "kind": "export",
+     "name": "f1",
+     "offset": 528,
+     "vaddr": "0x140001010"
+    },
+    {
+     "kind": "tls",
+     "offset": 560,
+     "vaddr": "0x140001030"
+    },
+    {
+     "kind": "exception",
+     "offset": 576,
+     "vaddr": "0x140001040"
+    }
+   ],
+   "schema": "disassembler/listing@2",
+   "tool": {
+    "name": "disassembler",
+    "version": "*"
+   },
+   "walked_bytes": 7
+  },
+  "tsv": "200\t140001000\t1\tc3\tret\t\t-\n210\t140001010\t1\t90\tnop\t\t-\n211\t140001011\t1\tc3\tret\t\t-\n230\t140001030\t1\t90\tnop\t\t-\n231\t140001031\t1\tc3\tret\t\t-\n240\t140001040\t1\t90\tnop\t\t-\n241\t140001041\t1\tc3\tret\t\t-\n"
+ }
+}
