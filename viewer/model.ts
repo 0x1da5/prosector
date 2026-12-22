@@ -197,7 +197,8 @@ export type Export3 = {
 }
 
 /** The Mach-O header's fields the model carries, by name (`EXECUTE`, `PIE`…); `header_addr` is the address of the
- * segment that maps the header (null in an object file); `thread_states`: each flavor / count / state triple of
+ * segment that maps the header (null in an object file); `entry_command`: the command the model's `entry` comes from
+ * (null: neither LC_MAIN nor LC_UNIXTHREAD read), `entry_found`: whether it gave an address; `thread_states`: each flavor / count / state triple of
  * `LC_THREAD` and `LC_UNIXTHREAD`, in order, with its pc when the state is the CPU type's. */
 export type MachoInfo = {
   filetype: string
@@ -205,6 +206,8 @@ export type MachoInfo = {
   cputype: string
   cpusubtype: string
   header_addr: string | null
+  entry_command?: 'LC_MAIN' | 'LC_UNIXTHREAD' | null
+  entry_found?: boolean
   thread_states?: { cmd: string; flavor: string; count: number; pc: string | null }[]
 }
 

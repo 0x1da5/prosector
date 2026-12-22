@@ -75,10 +75,12 @@ into `@3` only (`--schema 1` or `2` gives an empty model whose `errors` says `@3
 - **A thin Mach-O file:** `format` `macho`, `class` `MACHO32` / `MACHO64`, `endian` from the magic, `type` (the
   filetype: `EXECUTE`, `DYLIB`, `OBJECT`, …), `machine` (cputype, hex) and `machine_name` (`x86_64`, `arm64`, `arm64e`,
   …), `entry`, `entry_region`, no `page_size`. `entry` is LC_MAIN's `entryoff` counted from `__TEXT`, else the PC of
-  the first LC_UNIXTHREAD state of the file's CPU type; with neither, `entry` is `0x0` and `entry_region` is null.
+  the first LC_UNIXTHREAD state of the file's CPU type. `macho.entry_command` names that command (null when neither
+  was read) and `macho.entry_found` whether it gave an address; when not, `entry` is `0x0` and `entry_region` null.
 - **The `macho` object:** `filetype`, `flags` (the MH_* flags set, named without `MH_`), `cputype`, `cpusubtype`
   (names, the feature-flag bits of CPU_SUBTYPE_MASK after them), `header_addr` (the address of the segment that maps
-  file offset 0; null for MH_OBJECT or when no segment does; export offsets count from it), and
+  file offset 0; null for MH_OBJECT or when no segment does; export offsets count from it), `entry_command` and
+  `entry_found` (above), and
   `thread_states[]` (`{cmd, flavor, count, pc}`, every LC_THREAD / LC_UNIXTHREAD state read, `pc` null when not read).
 - **Regions** (kinds and ids): `mach_header` `mach_header`; `load_commands` `load_commands`; `segment` `seg:<i>`;
   `zero_fill` `zero:<i>` (vmsize past filesize); `section` `sect:<seg>.<i>` (no file range for a zero-fill type);

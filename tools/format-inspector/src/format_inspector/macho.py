@@ -1202,7 +1202,7 @@ def layout_thin(data: bytes, budget: Budget) -> dict[str, Any]:
 
     imps = imports(data, h, errs, limits, budget)
     exps = exports(data, h, errs, limits, budget)
-    entry = _entry(h, errs)
+    entry, entry_command = _entry(h, errs)
     model = _thin_base(fsize, [])
     model.update({
         "class": f"MACHO{h.bits}",
@@ -1218,6 +1218,10 @@ def layout_thin(data: bytes, budget: Budget) -> dict[str, Any]:
             "cputype": cpu_type_name(h.cputype),
             "cpusubtype": cpu_subtype_name(h.cputype, h.cpusubtype),
             "header_addr": None if h.header_addr is None else hexs(h.header_addr),
+            # [loader.h struct entry_point_command] LC_MAIN, else [loader.h struct thread_command] LC_UNIXTHREAD: the
+            # command `entry` comes from (null: neither read), and whether it gave an address
+            "entry_command": entry_command,
+            "entry_found": entry is not None,
             "thread_states": [{"cmd": LC_NAMES[t.cmd], "flavor": hexs(t.flavor), "count": t.count,
                                "pc": None if t.pc is None else hexs(t.pc)} for t in h.threads],
         },
@@ -1231,9 +1235,10 @@ def layout_thin(data: bytes, budget: Budget) -> dict[str, Any]:
     return model
 
 
-def _entry(h: MachO, errs: Errors) -> int | None:
-    """[loader.h struct entry_point_command]: LC_MAIN's entryoff is the "file (__TEXT) offset of main()": __TEXT's
-    vmaddr - fileoff + entryoff. Else [loader.h LC_UNIXTHREAD]: the PC of its first state that is the CPU type's."""
+def _entry(h: MachO, errs: Errors) -> tuple[int | None, str | None]:
+    """The entry address (None: none given) and the command it comes from (None: neither read). [loader.h struct
+    entry_point_command]: LC_MAIN's entryoff is the "file (__TEXT) offset of main()": __TEXT's vmaddr - fileoff +
+    entryoff. Else [loader.h LC_UNIXTHREAD]: the PC of its first state that is the CPU type's."""
     space = 1 << h.bits
     thread_pc = next((t.pc for t in h.threads if t.cmd == LC_UNIXTHREAD and t.pc is not None), None)
     unix = any(c.cmd == LC_UNIXTHREAD for c in h.commands)
@@ -1255,14 +1260,14 @@ def _entry(h: MachO, errs: Errors) -> int | None:
             pc = "no PC" if thread_pc is None else f"PC {hexs(thread_pc)}"
             errs.add(f"LC_MAIN and LC_UNIXTHREAD are both present: the entry is LC_MAIN's; LC_UNIXTHREAD's {pc} is "
                      "listed in macho.thread_states")  # fmt: skip
-        return entry
+        return entry, "LC_MAIN"
     if unix:
         if sum(c.cmd == LC_UNIXTHREAD for c in h.commands) > 1:
             errs.add("more than one LC_UNIXTHREAD; the entry is the first PC read")
         if thread_pc is None:
             errs.add(f"LC_UNIXTHREAD: no thread state of CPU type {arch_name(h.cputype, h.cpusubtype)} gives a PC")
-        return thread_pc
-    return None
+        return thread_pc, "LC_UNIXTHREAD"
+    return None, None
 
 
 def _entry_region(h: MachO, e: int) -> str | None:

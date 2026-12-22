@@ -63,7 +63,8 @@ def test_minimal_64_bit_little_endian_executable() -> None:
     assert m["file_size"] == len(data) == 0x4100
     assert m["macho"] == {
         "filetype": "EXECUTE", "flags": ["NOUNDEFS", "DYLDLINK", "TWOLEVEL", "PIE"], "cputype": "X86_64",
-        "cpusubtype": "X86_64_ALL", "header_addr": "0x100000000", "thread_states": [],
+        "cpusubtype": "X86_64_ALL", "header_addr": "0x100000000", "entry_command": "LC_MAIN", "entry_found": True,
+        "thread_states": [],
     }  # fmt: skip
     assert m["errors"] == [] and m["limits"] == []
     r = by_id(m)
@@ -365,6 +366,33 @@ def test_lc_thread_is_listed_not_the_entry() -> None:
     cmds = [g.thread([(mg.X86_THREAD_STATE64, g.x86_64(0x1810))], cmd=mg.LC_THREAD)]
     m = valid(layout(g.file(cmds, size=0x400)))
     assert m["entry"] == "0x0" and m["macho"]["thread_states"][0]["cmd"] == "LC_THREAD"
+
+
+def entry_of(m: dict[str, Any]) -> tuple[str, str | None, bool]:
+    return m["entry"], m["macho"]["entry_command"], m["macho"]["entry_found"]
+
+
+def test_entry_command_and_entry_found() -> None:
+    """[loader.h struct entry_point_command] LC_MAIN, else [loader.h struct thread_command] LC_UNIXTHREAD: `macho`
+    says which command the model's `entry` comes from (`entry_command`, null when neither was read) and whether it gave
+    an address (`entry_found`), so an entry of 0x0 is told apart from no entry without reading `errors`."""
+    g = mg.G()
+    assert entry_of(valid(layout(mg.minimal()))) == ("0x100000f00", "LC_MAIN", True)
+    assert entry_of(valid(layout(mg.minimal(entry=False)))) == ("0x0", None, False)
+    # LC_MAIN giving address 0 (__TEXT at vmaddr 0x2000 from file offset 0x2000, entryoff 0): found, outside a segment
+    a = g.file([g.seg("__TEXT", 0x2000, 0x2000, 0x2000, 0x2000, maxprot=5, initprot=5), g.main(0)], size=0x4000)
+    m = valid(layout(a))
+    assert entry_of(m) == ("0x0", "LC_MAIN", True) and m["entry_region"] is None
+    # LC_MAIN with no __TEXT, beside an LC_UNIXTHREAD with a PC: LC_MAIN is the entry and gives none
+    c = [g.seg("__DATA", 0x2000, 0x2000, 0x2000, 0x2000), g.main(0), g.thread([(4, g.x86_64(0x2010))])]
+    assert entry_of(valid(layout(g.file(c, size=0x4000)))) == ("0x0", "LC_MAIN", False)
+    m = _thread_file(g, mg.CPU_X86_64, [(mg.X86_THREAD_STATE64, g.x86_64(0x1810))])
+    assert entry_of(m) == ("0x1810", "LC_UNIXTHREAD", True)
+    m = _thread_file(g, mg.CPU_X86_64, [(mg.X86_THREAD_STATE32, mg.G(32).x86_32(0x1880))])
+    assert entry_of(m) == ("0x0", "LC_UNIXTHREAD", False)
+    # LC_THREAD is not an entry command
+    m = valid(layout(g.file([g.thread([(4, g.x86_64(0x1810))], cmd=mg.LC_THREAD)], size=0x400)))
+    assert entry_of(m) == ("0x0", None, False)
 
 
 # --- linkedit, encryption, filesets ---------------------------------------------------------------------------------

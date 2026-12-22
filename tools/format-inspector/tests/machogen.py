@@ -338,6 +338,16 @@ def wide_trie(n: int = 13_000) -> bytes:
     return trie({"_" + "x" * 240 + f"{i:05d}": regular(0xF04) for i in range(n)})
 
 
+def shared_budget_members() -> tuple[bytes, bytes]:
+    """Two members for a universal file: an x86_64 one whose exports (`wide_trie`) spend the whole table-text budget,
+    and an arm64 one exporting `_f` at 0xf04, which the container's shared budget leaves out."""
+    g = G()
+    blob, small = wide_trie(), trie({"_f": regular(0xF04)})
+    big = with_linkedit(g, [g.linkedit(LC_DYLD_EXPORTS_TRIE, 0x4000, len(blob))], blob)
+    return big, with_linkedit(g, [g.linkedit(LC_DYLD_EXPORTS_TRIE, 0x4000, len(small))], small, cputype=CPU_ARM64,
+                              cpusubtype=0)  # fmt: skip
+
+
 def with_linkedit(g: G, more: list[bytes], blob: bytes, at: int = 0x4000, **kw: Any) -> bytes:
     """`minimal()` with `more` load commands and `blob` placed in __LINKEDIT at `at`."""
     data = bytearray(minimal(g, more=more, **kw))

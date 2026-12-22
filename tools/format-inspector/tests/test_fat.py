@@ -376,11 +376,7 @@ def test_member_n_is_read_alone_with_its_own_budget(tmp_path: Path, capsys: pyte
     from format_inspector import member
     from format_inspector.__main__ import main
 
-    blob = mg.wide_trie()
-    big = mg.with_linkedit(mg.G(), [mg.G().linkedit(mg.LC_DYLD_EXPORTS_TRIE, 0x4000, len(blob))], blob)
-    small_trie = mg.trie({"_f": mg.regular(0xF04)})
-    small = mg.with_linkedit(mg.G(), [mg.G().linkedit(mg.LC_DYLD_EXPORTS_TRIE, 0x4000, len(small_trie))], small_trie,
-                             cputype=mg.CPU_ARM64, cpusubtype=0)  # fmt: skip
+    big, small = mg.shared_budget_members()
     data = mg.universal([big, small])
     m = valid(layout(data))
     assert any(x["what"] == "table_text" for x in m["slices"][0]["layout"]["limits"])
