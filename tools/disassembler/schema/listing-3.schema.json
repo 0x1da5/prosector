@@ -310,7 +310,12 @@
     },
     "thin": {
       "description": "the listing of one member (a listing@3 model without slices)",
-      "$ref": "#"
+      "$ref": "#",
+      "not": {
+        "required": [
+          "slices"
+        ]
+      }
     },
     "slice": {
       "type": "object",

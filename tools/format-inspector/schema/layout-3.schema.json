@@ -581,7 +581,12 @@
     },
     "thin": {
       "description": "the model of one member (a layout@3 model without slices)",
-      "$ref": "#"
+      "$ref": "#",
+      "not": {
+        "required": [
+          "slices"
+        ]
+      }
     },
     "slice": {
       "type": "object",

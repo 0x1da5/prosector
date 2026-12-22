@@ -6,6 +6,7 @@ from typing import Any
 
 MAX_GAPS = 500
 MAX_ERRORS = 200  # whole model stays well under the 20000-region cap
+MAX_JSON_INT = 2**53 - 1  # larger integers lose precision in a JSON reader
 
 Region = dict[str, Any]
 

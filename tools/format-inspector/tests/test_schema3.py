@@ -65,10 +65,10 @@ def test_schema1_and_2_on_macho_say_why() -> None:
             assert (m["schema"], m["format"]) == (ID3, "macho")
 
 
-def test_a_universal_magic_is_left_alone_in_this_step() -> None:
-    """[fat.h FAT_MAGIC]: universal detection is a later step; the bytes stay on today's path."""
+def test_a_universal_magic_gets_layout3() -> None:
+    """[fat.h FAT_MAGIC]: a universal file (here one listing no members) is read into layout@3 (test_fat.py)."""
     m = layout(b"\xca\xfe\xba\xbe" + bytes(28))
-    assert (m["schema"], m["format"]) == (ID1, None)
+    assert (m["schema"], m["format"]) == (ID3, "macho-fat")
 
 
 def test_bad_schema_value_is_refused() -> None:
