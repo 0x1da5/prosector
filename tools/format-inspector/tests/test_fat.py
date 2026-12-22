@@ -17,7 +17,7 @@ from format_inspector.pe import Budget
 SCHEMA_3 = json.loads((Path(__file__).parent.parent / "schema" / "layout-3.schema.json").read_text())
 ID1, ID3 = "format-inspector/layout@1", "format-inspector/layout@3"
 JAVA = "starts with 0xcafebabe, as universal files and Java class files do; no member holds a Mach-O header"
-NESTED = "a universal file inside a universal file is not read"
+NESTED = "the member starts with a universal magic (0x{}); not read"
 
 X64 = mg.minimal()
 A64 = mg.minimal(cputype=mg.CPU_ARM64, cpusubtype=0)
@@ -144,22 +144,40 @@ def test_schema_choice() -> None:
 # --- what is not a universal file ---------------------------------------------------------------------------------
 
 
-def test_java_class_is_not_universal() -> None:
+def java_class(major: int) -> bytes:
+    """A class file (magic, minor 0, `major`, a constant pool of Methodref, Class, NameAndType and Utf8 entries,
+    access flags, this/super class, no members), then filler to 4 KiB."""
+    cp = [b"\x0a\x00\x02\x00\x03", b"\x07\x00\x04", b"\x0c\x00\x05\x00\x06"]
+    for t in (b"java/lang/Object", b"<init>", b"()V", b"Code", b"Hello", b"SourceFile", b"Hello.java"):
+        cp.append(b"\x01" + struct.pack(">H", len(t)) + t)
+    body = struct.pack(">IHHH", 0xCAFEBABE, 0, major, len(cp) + 1) + b"".join(cp)
+    body += struct.pack(">HHHHHH", 0x21, 8, 2, 0, 0, 1)
+    return (body + bytes(range(256)) * 32)[:4096]
+
+
+@pytest.mark.parametrize("major", range(45, 70))
+def test_java_class_is_not_universal(major: int) -> None:
     """Ruling 2 (from [fat.h struct fat_arch] "file offset to this object file"): 0xcafebabe also starts a Java class
     file, whose next words (minor, major version) read as nfat_arch and whose constant pool reads as arch entries.
     Read as universal only when the table fits and a member starts with a Mach-O magic [loader.h MH_MAGIC...]."""
-    # magic, minor 0, major 52 (nfat_arch 52), a constant pool of small entries: no member holds a Mach-O header
-    java = bytes.fromhex("cafebabe00000034") + bytes(range(256)) * 8
+    java = java_class(major)
     m = layout(java)
     assert (m["schema"], m["format"], m["errors"]) == (ID1, None, [JAVA])
     assert m["regions"] == [] and m["mappings"] == [] and "slices" not in m
     assert layout(java, 3)["schema"] == ID3 and layout(java, 3)["errors"] == [JAVA]
-    # the same table, a member pointing at a Mach-O header: universal
+    # the same table, entry 3 pointing at a Mach-O header: universal
     data = bytearray(java) + X64
-    struct.pack_into(">IIIII", data, 8, mg.CPU_X86_64, 3, len(java), len(X64), 0)
+    struct.pack_into(">IIIII", data, 8 + 3 * 20, mg.CPU_X86_64, 3, len(java), len(X64), 0)
     m = valid(layout(bytes(data)))
-    assert m["slices"][0]["layout"] is not None and len(m["slices"]) == 16
-    assert m["limits"] == [{"what": "slices", "shown": 16, "total": 52}]
+    assert m["slices"][3]["layout"] is not None and len(m["slices"]) == 16
+    assert m["limits"] == [{"what": "slices", "shown": 16, "total": major}]
+
+
+def test_magic_needs_four_bytes_of_member() -> None:
+    """Ruling 2: the Mach-O magic must lie inside the member: an entry of 2 bytes at a Mach-O header is not one."""
+    data = patched(mg.universal([X64]), 0, size=2)
+    m = layout(data)
+    assert m["format"] is None and m["errors"] == [JAVA]
 
 
 def test_table_that_does_not_fit_is_not_universal() -> None:
@@ -261,21 +279,23 @@ def test_overlapping_members() -> None:
 
 
 def test_member_pointing_at_the_file_itself() -> None:
-    """A member at offset 0 is the universal file itself: not recursed (design: a nested universal member is not
-    read), and it overlaps the header."""
+    """A member at offset 0 is the universal file itself: not recursed (Ruling R: a member that starts with a
+    universal magic is not read), and it overlaps the header."""
     data = mg.universal([X64, A64])
     m = valid(layout(patched(data, 1, offset=0, size=len(data))))
     s = m["slices"][1]
-    assert (s["layout"], s["reason"]) == (None, NESTED)
+    assert (s["layout"], s["reason"]) == (None, NESTED.format("cafebabe"))
     assert "slice 1 overlaps the universal header and its arch table" in m["errors"]
 
 
 def test_nested_universal_member() -> None:
-    """A member that is itself a universal file (FAT_MAGIC or FAT_MAGIC_64) is listed, not read."""
+    """Ruling R: a member that starts with FAT_MAGIC or FAT_MAGIC_64 is listed, not read; the reason names the
+    magic."""
     for magic64 in (False, True):
         inner = mg.universal([X64], magic64)
         m = valid(layout(mg.universal([inner, A64])))
-        assert (m["slices"][0]["layout"], m["slices"][0]["reason"]) == (None, NESTED)
+        magic = "cafebabf" if magic64 else "cafebabe"
+        assert (m["slices"][0]["layout"], m["slices"][0]["reason"]) == (None, NESTED.format(magic))
         assert m["slices"][1]["layout"] is not None
 
 

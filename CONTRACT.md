@@ -31,6 +31,8 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
   `(dynamic lookup)`, `(executable)`, `(flat)`); an export's `ordinal` may be null, with the optional `resolver` and
   `kind` (`regular`, `thread_local`, `absolute`); the optional objects `macho` and `slices` (a universal file's
   members, each with its own `layout` model, which has no `slices`). A Mach-O model has no `page_size`.
+  A file starting with a universal magic is read as one only when its arch table fits in the file and one of the
+  first 16 entries (the members read) holds a Mach-O header; otherwise it is not recognised, with the reason.
 - `listing@3` is `listing@2` plus: `format` values `macho` and `macho-fat`; the walk root kind `thread`; the optional
   `slices` (one listing per member of a universal file, which has no blocks or roots of its own; a member's listing
   has no `slices`).

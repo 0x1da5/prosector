@@ -23,8 +23,6 @@ _ARCH = {FAT_MAGIC: (">IIIII", 20), FAT_MAGIC_64: (">IIQQI", 32)}
 _FAT = tuple(m.to_bytes(4, "big") for m in (FAT_MAGIC, FAT_MAGIC_64))
 _SWAPPED = tuple(m.to_bytes(4, "big") for m in (FAT_CIGAM, FAT_CIGAM_64))
 
-NESTED = "a universal file inside a universal file is not read"
-
 
 def is_fat(data: bytes) -> bool:
     """Starts with FAT_MAGIC or FAT_MAGIC_64, read big-endian [fat.h struct fat_header]."""
@@ -35,7 +33,8 @@ def not_fat(data: bytes) -> str | None:
     """Why a file that starts like a universal file is not read as one, or None when it is one. [fat.h]: the
     structures are "always ... big-endian", so FAT_CIGAM / FAT_CIGAM_64 are not universal files. Ruling 2 (from
     [fat.h struct fat_arch] "file offset to this object file"): 0xcafebabe also starts a Java class file, so a file
-    is universal only when its arch table fits in the file and a member read starts with a Mach-O magic; a table of
+    is universal only when its arch table fits in the file and one of the first MAX_SLICES members (those read) holds
+    a Mach-O magic in its first 4 bytes; a table of
     no entries holds no member to check and is a container with an error."""
     if data[:4] in _SWAPPED:
         return f"starts with 0x{data[:4].hex()}, a universal magic in the other byte order; fat.h: always big-endian"
@@ -48,7 +47,7 @@ def not_fat(data: bytes) -> str | None:
     n = int.from_bytes(data[4:8], "big")
     if _HEADER + n * _ARCH[magic][1] > len(data):
         return f"starts with 0x{magic:x}, {like}; its table of 0x{n:x} entries does not fit in the file"
-    if n and not any(a[3] and data[a[2] : a[2] + 4] in macho.MAGICS for a in _entries(data, magic, n)):
+    if n and not any(a[3] >= 4 and data[a[2] : a[2] + 4] in macho.MAGICS for a in _entries(data, magic, n)):
         return f"starts with 0x{magic:x}, {like}; no member holds a Mach-O header"
     return None
 
@@ -110,7 +109,7 @@ def layout_fat(data: bytes) -> dict[str, Any]:
                                          "align": hexs(align)}))  # fmt: skip
             member = data[f[0] : f[0] + f[1]]
             if is_fat(member):
-                reason = NESTED
+                reason = f"the member starts with a universal magic (0x{member[:4].hex()}); not read"  # Ruling R
             elif not macho.is_macho(member):
                 reason = "the member does not start with a Mach-O header"
             else:
