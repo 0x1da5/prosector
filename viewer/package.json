@@ -10,6 +10,7 @@
     ".": "./LayoutMap.tsx",
     "./model": "./model.ts",
     "./scale": "./scale.ts",
+    "./slices": "./slices.ts",
     "./invisible": "./invisible.ts",
     "./kit": "./kit/index.ts",
     "./views": "./views/index.ts",

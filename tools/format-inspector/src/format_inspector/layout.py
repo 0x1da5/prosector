@@ -1,12 +1,21 @@
-"""Builds the `format-inspector/layout@1` model from ELF headers and the `@2` model from PE headers. Facts only;
-pure function of the bytes."""
+"""Builds the `format-inspector/layout@1` model from ELF headers, the `@2` model from PE headers and the `@3` model
+from Mach-O headers (`macho.py`) and universal files (`fat.py`). Facts only; pure function of the bytes."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from . import pe
-from ._meta import MAX_NAME, MAX_SECTION_REGIONS, SCHEMA, SCHEMA_2, __version__
+from . import fat, macho, pe
+from ._meta import MAX_NAME, MAX_SECTION_REGIONS, SCHEMA, SCHEMA_2, SCHEMA_3, __version__
+from ._model import MAX_JSON_INT as MAX_JSON_INT  # re-exported: the disassembler clamps with it too
+from ._model import Errors as _Errors
+from ._model import Region
+from ._model import clip as _clip
+from ._model import gaps_and_overlay as _gaps_and_overlay
+from ._model import hexs as _hex
+from ._model import named as _named
+from ._model import region as _region
+from ._model import sort_key as _sort_key
 from .elf import (
     ET_REL,
     PT_LOAD,
@@ -26,9 +35,6 @@ from .elf import (
 
 PAGE_SIZE = 4096
 MAX_SEGMENT_REGIONS = 3000  # each LOAD can add up to 4 regions (segment, 2 slack, zero-fill)
-MAX_GAPS = 500
-MAX_JSON_INT = 2**53 - 1
-MAX_ERRORS = 200  # whole model stays well under the 20000-region cap
 
 _ET = {0: "NONE", 1: "REL", 2: "EXEC", 3: "DYN", 4: "CORE"}
 _MACHINES = {
@@ -48,67 +54,9 @@ _SHT = {
     0x6FFFFFFD: "VERDEF", 0x6FFFFFFE: "VERNEED", 0x6FFFFFFF: "VERSYM",
 }  # fmt: skip
 
-Region = dict[str, Any]
-
-
-def _hex(n: int) -> str:
-    return f"0x{n:x}"
-
-
-def _named(table: dict[int, str], n: int) -> str:
-    return table.get(n) or _hex(n)
-
-
-def _clip(off: int, size: int, fsize: int) -> tuple[int, int] | None:
-    """The part of [off, off+size) inside the file, or None when empty."""
-    if size <= 0 or off < 0 or off >= fsize:
-        return None
-    return off, min(off + size, fsize) - off
-
-
-def _region(
-    rid: str,
-    kind: str,
-    name: str,
-    file: tuple[int, int] | None = None,
-    mem: tuple[int, int] | None = None,
-    perms: str | None = None,
-    attrs: dict[str, Any] | None = None,
-) -> Region:
-    return {
-        "id": rid,
-        "kind": kind,
-        "name": name,
-        "file": None if file is None else {"offset": file[0], "size": file[1]},
-        "mem": None if mem is None else {"addr": _hex(mem[0]), "size": _hex(mem[1])},
-        "perms": perms,
-        "attrs": attrs or {},
-    }
-
 
 def _perms(flags: int) -> str:
     return ("R" if flags & 4 else "-") + ("W" if flags & 2 else "-") + ("X" if flags & 1 else "-")
-
-
-class _Errors:
-    def __init__(self) -> None:
-        self.items: list[str] = []
-        self._seen: set[str] = set()
-        self._dropped = 0
-
-    def add(self, msg: str) -> None:
-        if msg in self._seen:
-            return
-        self._seen.add(msg)
-        if len(self.items) < MAX_ERRORS:
-            self.items.append(msg)
-        else:
-            self._dropped += 1
-
-    def result(self) -> list[str]:
-        if self._dropped:
-            return [*self.items, f"{self._dropped} more errors not listed"]
-        return list(self.items)
 
 
 def _section_name(data: bytes, strtab: Shdr | None, sh: Shdr, errs: _Errors) -> str:
@@ -139,58 +87,57 @@ def _base(file_size: int, errors: list[str]) -> dict[str, Any]:
     }
 
 
-def _merge(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    """Merge half-open [start, end) intervals."""
-    out: list[tuple[int, int]] = []
-    for s, e in sorted(intervals):
-        if out and s <= out[-1][1]:
-            if e > out[-1][1]:
-                out[-1] = (out[-1][0], e)
-        else:
-            out.append((s, e))
-    return out
-
-
-def _gaps_and_overlay(
-    covered: list[tuple[int, int]], fsize: int, regions: list[Region], limits: list[dict[str, Any]]
-) -> None:
-    """Add a `gap` region for each run of bytes no covered range holds, and the `overlay` past the last one."""
-    merged = _merge(covered)
-    last_end = merged[-1][1] if merged else 0
-    gaps: list[tuple[int, int]] = []
-    pos = 0
-    for s0, e0 in merged:
-        if s0 > pos:
-            gaps.append((pos, s0 - pos))
-        pos = max(pos, e0)
-    for n, g in enumerate(gaps[:MAX_GAPS]):
-        regions.append(_region(f"gap:{n}", "gap", "gap", g))
-    if len(gaps) > MAX_GAPS:
-        limits.append({"what": "gaps", "shown": MAX_GAPS, "total": len(gaps)})
-    if last_end < fsize:
-        regions.append(_region("range:overlay", "overlay", "overlay", (last_end, fsize - last_end)))
-
-
-def _sort_key(r: Region) -> tuple[bool, int, int, str]:
-    """Regions by file offset, then address, then id; regions with no file range last."""
-    addr = int(r["mem"]["addr"], 16) if r["mem"] else 0
-    return (r["file"] is None, r["file"]["offset"] if r["file"] else 0, addr, r["id"])
+_SCHEMA_IDS = {1: SCHEMA, 2: SCHEMA_2, 3: SCHEMA_3}
 
 
 def layout(data: bytes, schema: int | None = None) -> dict[str, Any]:
-    """The layout model for `data`: `format-inspector/layout@1` for an ELF file (or what is not recognised) and
-    `@2` for a PE file. `schema=1` or `2` picks the schema (an ELF file's `@2` model is its `@1` model with the new id;
-    a PE file has no `@1` model and says so). Never raises on hostile input: problems go to `errors` / `limits`."""
-    if schema not in (None, 1, 2):
-        raise ValueError(f"schema must be 1 or 2, not {schema!r}")
+    """The layout model for `data`: `format-inspector/layout@1` for an ELF file (or what is not recognised), `@2` for
+    a PE file and `@3` for a Mach-O or universal file (`fat.py`). `schema` = 1, 2 or 3 picks the schema: an ELF file's `@2` and `@3` models are
+    its `@1` model with the new id, a PE file's `@3` model its `@2` model with the new id; a PE file has no `@1` model
+    and a Mach-O or universal file no `@1` or `@2` model, and each says so. A file that starts like a universal file
+    but is not one is not recognised, with the reason. Never raises on hostile input: problems go to
+    `errors` / `limits`."""
+    if schema not in (None, 1, 2, 3):
+        raise ValueError(f"schema must be 1, 2 or 3, not {schema!r}")
+    why = fat.not_fat(data)
+    universal = fat.is_fat(data) and why is None
+    if macho.is_macho(data) or universal:
+        if schema in (1, 2):
+            m = _base(len(data), ["a Mach-O file needs format-inspector/layout@3 (--schema 3)"])
+            m["schema"] = _SCHEMA_IDS[schema]
+            return m
+        return fat.layout_fat(data) if universal else macho.layout_thin(data, pe.Budget())
     if pe.is_pe(data):
         if schema == 1:
             return _base(len(data), ["a PE file needs format-inspector/layout@2 (--schema 2)"])
-        return _pe_layout(data)
-    m = _elf_layout(data)
-    if schema == 2:
-        m["schema"] = SCHEMA_2
+        m = _pe_layout(data)
+        if schema == 3:
+            m["schema"] = SCHEMA_3
+        return m
+    m = _elf_layout(data) if why is None else _base(len(data), [why])
+    if schema in (2, 3):
+        m["schema"] = _SCHEMA_IDS[schema]
     return m
+
+
+def member(data: bytes, n: int, model: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Member `n`'s own model: its bytes [fat.h struct fat_arch] "file offset to this object file" read alone, as a
+    separate file (offsets from its first byte, its own table-text budget), so it equals `layout(member bytes)`. The
+    container's `slices[n].layout` shares one budget with the other members and may list less. `model` is the
+    file's layout model when it is already made. ValueError, saying why, when the file is not universal, there is
+    no member `n` among those read, or member `n` is not read."""
+    model = layout(data) if model is None else model
+    if model.get("format") != "macho-fat":
+        raise ValueError(f"slice {n}: the file is not a universal file")
+    slices: list[dict[str, Any]] = model.get("slices") or []
+    if not 0 <= n < len(slices):
+        limits: list[dict[str, Any]] = model.get("limits") or []
+        cut = [x["total"] for x in limits if x.get("what") == "slices"]
+        raise ValueError(f"slice {n} is out of range: {len(slices)} of {cut[0] if cut else len(slices)} members read")
+    s = slices[n]
+    if s.get("layout") is None:
+        raise ValueError(f"slice {n} is not read: {s.get('reason') or 'no reason given'}")
+    return macho.layout_thin(data[s["offset"] : s["offset"] + s["size"]], pe.Budget())
 
 
 def _elf_layout(data: bytes) -> dict[str, Any]:
@@ -674,10 +621,11 @@ def _pe_layout(data: bytes) -> dict[str, Any]:
             errs.add(f"{sid}: SizeOfRawData {_hex(raw)} is not a multiple of FileAlignment {_hex(fa)} (the spec: it "
                      "must be)")  # fmt: skip
         if h.low_alignment and raw and s.pointer_to_raw_data != s.virtual_address:
-            # [PE §Section Data]
+            # [PE §Section Data]: a broken "must", kept as written
             errs.add(f"{sid}: PointerToRawData {_hex(s.pointer_to_raw_data)} differs from its RVA "
-                     f"{_hex(s.virtual_address)}; with SectionAlignment below the page size the spec puts section "
-                     "data at its RVA, so the section is shown there")  # fmt: skip
+                     f"{_hex(s.virtual_address)} while SectionAlignment is below the page size; the spec: \"the "
+                     "location of section data in the file must match its location in memory ... the physical offset "
+                     "for section data is the same as the RVA\"; shown at PointerToRawData as written")  # fmt: skip
         if sa and s.virtual_address % sa:
             errs.add(f"{sid}: VirtualAddress {_hex(s.virtual_address)} is not a multiple of SectionAlignment (the "
                      "spec: it must be)")  # fmt: skip

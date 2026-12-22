@@ -21,6 +21,7 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, ClassVar
 
+from disassembler import DEFAULT_TIME_S
 from format_inspector import shown
 
 from .app_pages import ID_RE, home_page, wrapper_page
@@ -36,6 +37,8 @@ MAX_WINDOW = 4096  # bytes of a held file given per read
 NAME_MAX = 255
 PREFIX_RE = re.compile(r"/r/([^/]*)(/page|/bytes)?")
 NUM_RE = re.compile(r"[0-9]{1,15}", re.ASCII)
+MEMBER_PAGES = 2  # pages of one member of a universal file (`?slice=N`) kept, newest kept
+SLICE_RE = re.compile(r"[0-9]{1,4}", re.ASCII)
 HELLO_MAX = 256  # bytes read for the launch token; a longer body is not one
 
 CSP_NONE = "default-src 'none'"
@@ -52,7 +55,7 @@ class Server(ThreadingHTTPServer):
 
 
 class App:
-    def __init__(self, lines: int | None = None, time_s: float | None = None, port: int = 0) -> None:
+    def __init__(self, lines: int | None = None, time_s: float | None = DEFAULT_TIME_S, port: int = 0) -> None:
         self.lines = lines
         self.time_s = time_s
         self.launch_token = secrets.token_urlsafe(32)
@@ -65,6 +68,7 @@ class App:
         self.busy = 0  # uploads being handled (the idle stop never fires while any is)
         # id -> (shown name, page html, file bytes; None when the file was too big to keep beside its page)
         self.pages: OrderedDict[str, tuple[str, str, bytes | None]] = OrderedDict()
+        self.member_pages: OrderedDict[tuple[str, int], str] = OrderedDict()  # (id, slice) -> page html
         self._work = threading.Semaphore(2)
         self._server = Server(self, port)
         self.port: int = self._server.server_address[1]
@@ -119,9 +123,36 @@ class App:
                 total -= len(old) + len(old_data or b"")
         return pid
 
-    def make_page(self, data: bytes, name: str) -> str:
+    def make_page(self, data: bytes, name: str, slice: int | None = None) -> str:
         with self._work:
-            return report(data, name, self.lines, self.time_s)
+            return report(data, name, self.lines, self.time_s, slice=slice)
+
+    def member_page(self, pid: str, n: int) -> str | int:
+        """The page of member `n` of held page `pid`'s universal file (Ruling Z), made once and kept; else the status
+        to answer: 404 (no such page or member), 410 (its bytes are not held)."""
+        with self.lock:
+            entry = self.pages.get(pid)
+            kept = self.member_pages.get((pid, n))
+            self.busy += 1  # the idle stop waits for the walk
+        try:
+            if entry is None:
+                return 404
+            if kept is not None:
+                return kept
+            if entry[2] is None:
+                return 410
+            try:
+                page = self.make_page(entry[2], entry[0], n)
+            except ValueError:  # no member n, or not a universal file
+                return 404
+            with self.lock:
+                self.member_pages[(pid, n)] = page
+                while len(self.member_pages) > MEMBER_PAGES:
+                    self.member_pages.popitem(last=False)
+            return page
+        finally:
+            with self.lock:
+                self.busy -= 1
 
     def has_session(self, value: str) -> bool:
         return hmac.compare_digest(value.encode(), self.session.encode())
@@ -249,6 +280,26 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, *self._html(*wrapper_page(pid)))
 
     def route_page(self, pid: str) -> None:
+        """The report page of `pid`; with `?slice=N`, the page of member N of its universal file."""
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
+        if "slice" in q:
+            if len(q["slice"]) != 1 or not SLICE_RE.fullmatch(q["slice"][0]):
+                self._json(400, {"error": "bad request", "detail": "slice is a whole number"})
+                return
+            try:
+                got = self.app.member_page(pid, int(q["slice"][0]))
+            except BundleMissing as e:
+                self._json(422, {"error": "report viewer missing", "detail": str(e)})
+                return
+            except Exception as e:  # a bug must not take the server down
+                print(f"prosector app: report failed: {type(e).__name__}: {shown(str(e))}", file=sys.stderr)
+                self._json(500, {"error": "report failed", "detail": type(e).__name__})
+                return
+            if isinstance(got, int):
+                self._json(got, {"error": "not found" if got == 404 else "bytes not held"})
+            else:
+                self._send(200, got.encode(), "text/html; charset=utf-8", "frame-ancestors 'self'")
+            return
         with self.app.lock:
             entry = self.app.pages.get(pid)
         if entry is None:

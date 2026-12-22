@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from app_client import call, start_app
+import machogen as mg
 from elfbuild import Spec, build
 
 import prosector.app as appmod
@@ -252,3 +253,26 @@ def test_page_over_the_budget_is_held_without_its_bytes(
     pid = upload(app, h, name="a")[1]["id"]
     assert call(app, "GET", f"/r/{pid}/page", h)[0] == 200
     assert get_bytes(app, h, pid, "offset=0&length=1")[0] == 410
+
+
+def test_a_members_page_is_asked_by_its_slice(
+    client: tuple[App, dict[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ruling Z: `/r/<id>/page?slice=N` is the page of member N of a held universal file (walked alone, listed
+    first), made once and kept; a bad number is 400, no member N or a file that is not universal 404, both behind the
+    session."""
+    app, h = client
+    fat = mg.universal([mg.minimal(), mg.minimal()])
+    pid = upload(app, h, fat, "fat")[1]["id"]
+    s, hd, body = call(app, "GET", f"/r/{pid}/page?slice=1", h)
+    assert s == 200 and body.decode() == rep.report(fat, "fat", slice=1)
+    assert "frame-ancestors 'self'" in hd["Content-Security-Policy"]
+    made: list[int | None] = []
+    real = rep.report
+    monkeypatch.setattr(appmod, "report", lambda *a, **k: made.append(k.get("slice")) or real(*a, **k))  # type: ignore[func-returns-value]
+    assert call(app, "GET", f"/r/{pid}/page?slice=1", h)[0] == 200 and made == []  # kept
+    for q, status in (("slice=2", 404), ("slice=x", 400), ("slice=1&slice=0", 400), ("slice=" + "9" * 20, 400)):
+        assert call(app, "GET", f"/r/{pid}/page?{q}", h)[0] == status, q
+    elf = upload(app, h)[1]["id"]
+    assert call(app, "GET", f"/r/{elf}/page?slice=0", h)[0] == 404
+    assert call(app, "GET", f"/r/{pid}/page?slice=0")[0] == 403

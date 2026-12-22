@@ -72,6 +72,14 @@ export const BAND_BUDGET = 300
 const parsed = new Map<string, bigint | null>()
 
 /** Parses a "0x…" model value; null when it is not a number. */
+/** The model's `entry` as an address to mark, or null. A Mach-O model gives one only when `macho.entry_found` says
+ * its LC_MAIN or LC_UNIXTHREAD gave an address (otherwise `entry` is 0x0 and means none); ELF and PE: `entry`. */
+export function entryAddress(model: AnyLayoutModel | null | undefined): bigint | null {
+  if (!model) return null
+  if (model.format === 'macho' && !('macho' in model && model.macho?.entry_found === true)) return null
+  return hex(model.entry)
+}
+
 export function hex(s: string | null | undefined): bigint | null {
   if (typeof s !== 'string') return null
   const hit = parsed.get(s)
@@ -114,7 +122,8 @@ function rawRegionName(r: AnyRegion, short: boolean): string {
     case 'shdr_table':
       return short ? 'SHDRs' : 'section headers'
     case 'segment': {
-      // an ELF segment by its type and perms ("LOAD R-X"); a PE section by its name alone (its perms are shown beside)
+      // an ELF segment by its type and perms ("LOAD R-X"); a PE section or a Mach-O segment by its name alone (its perms
+      // are shown beside)
       if (typeof r.attrs.type !== 'string') return r.name || 'segment'
       const type = r.attrs.type
       if (short && type === 'LOAD') return r.perms ?? 'LOAD'
@@ -159,9 +168,9 @@ export function fileExtent(r: AnyRegion): [bigint, bigint] | null {
 type Interval = [bigint, bigint]
 
 /** Whether a region is a segment the loader maps: an ELF LOAD; in a PE every segment (the headers and each section,
- * the units the loader maps). */
+ * the units the loader maps); in a Mach-O file every segment (each `LC_SEGMENT`, `__PAGEZERO` included). */
 export const isLoadSegment = (r: AnyRegion, format: string | null | undefined): boolean =>
-  r.kind === 'segment' && (format === 'pe' || r.attrs.type === 'LOAD')
+  r.kind === 'segment' && (format === 'pe' || format === 'macho' || r.attrs.type === 'LOAD')
 
 const isMinor = (r: AnyRegion, format: string | null | undefined): boolean =>
   r.kind === 'segment' ? !isLoadSegment(r, format) : r.kind === 'page_slack' || r.kind === 'zero_fill'
@@ -537,7 +546,7 @@ export function layoutBands(model: AnyLayoutModel, heightPx: number, opts: Layou
   // entry: memory position from e_entry; file position through the LOAD whose file-backed bytes contain it
   // No LOAD (e.g. ET_REL, where e_entry 0 means "no entry point") → no marker; likewise an entry of 0 that no
   // LOAD's memory contains.
-  const entry = hex(model.entry)
+  const entry = entryAddress(model)
   let memY: number | null = null
   let fileY: number | null = null
   const inLoad = (e: bigint) =>
@@ -598,7 +607,7 @@ export function spanCount(model: AnyLayoutModel): number {
  */
 export function entryDrawn(model: AnyLayoutModel): boolean {
   // the same tests layoutBands makes, without laying anything out (a crafted model has tens of thousands of regions)
-  const entry = hex(model.entry)
+  const entry = entryAddress(model)
   if (entry === null || !model.mappings.length) return false
   let lo: bigint | null = null
   let hi: bigint | null = null

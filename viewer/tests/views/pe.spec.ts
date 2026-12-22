@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { exampleModel } from '../../example'
 import { bandLabel, isLoadSegment, layoutBands, regionName } from '../../scale'
-import { detailFields } from '../../views/region/fields'
+import { detailFields, PE_OWN } from '../../views/region/fields'
 import { importRows, ordinalText, tablesOf } from '../../views/tables/importsExportsModel'
 import { peModel } from '../peModel'
 
@@ -58,9 +58,9 @@ test('tablesOf: a PE model with imports or exports has tables; an ELF model and 
 test('detail fields: a PE section does not repeat the Characteristics and virtual size it shows on their own lines', () => {
   const attrs = byId('sec:0').attrs
   expect(Object.keys(attrs)).toEqual(expect.arrayContaining(['characteristics', 'characteristic_names', 'virtual_size']))
-  const keys = detailFields(attrs, true).map(([k]) => k)
+  const keys = detailFields(attrs, PE_OWN).map(([k]) => k)
   expect(keys).not.toContain('characteristics')
   expect(keys).not.toContain('virtual_size')
   expect(keys).not.toContain('characteristic_names')
-  expect(detailFields({ flags: '0x5', characteristics: 'x' }, false).map(([k]) => k)).toEqual(['flags', 'characteristics'])
+  expect(detailFields({ flags: '0x5', characteristics: 'x' }, []).map(([k]) => k)).toEqual(['flags', 'characteristics'])
 })

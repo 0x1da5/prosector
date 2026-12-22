@@ -5,7 +5,8 @@ through `shown` first, so a name can never move the terminal's cursor, change it
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
+from itertools import chain
 from typing import Any
 
 from format_inspector import shown
@@ -28,36 +29,82 @@ def _dash(v: Any) -> str:
     return "-" if v is None or v == "" else shown(str(v))
 
 
+def slice_labels(model: Model) -> list[str]:
+    """Each member of a universal file by its machine name, else its CPU type (as the page's member switch names it)."""
+    slices: list[dict[str, Any]] = model.get("slices") or []
+    out: list[str] = []
+    for x in slices:
+        lay: Model = x.get("layout") or {}
+        out.append(shown(str(lay.get("machine_name") or x.get("cputype") or f"slice {x['index']}")))
+    return out
+
+
+def _format(model: Model) -> str:
+    """The format line: class, byte order, file type and machine (a PE's subsystem, a Mach-O file's header flags)."""
+    fmt = model["format"]
+    if fmt == "macho-fat":  # every member the table lists, how many have a model, those with none marked
+        slices: list[dict[str, Any]] = model.get("slices") or []
+        limits: list[dict[str, Any]] = model.get("limits") or []
+        total = next((x["total"] for x in limits if x.get("what") == "slices"), None)
+        read = sum(x.get("layout") is not None for x in slices)
+        seen = f"{_n(len(slices))} examined, " if total is not None else ""
+        total = len(slices) if total is None else total
+        labels = [
+            lab + ("" if x.get("layout") is not None else " (not read)") for lab, x in zip(slice_labels(model), slices)
+        ]
+        noun = "member" if total == 1 else "members"
+        return f"universal, {_n(total)} {noun} ({seen}{_n(read)} read): {', '.join(labels)}"
+    head = f"{_dash(model.get('endian'))} endian, "
+    if fmt == "macho":
+        mo: dict[str, Any] = model.get("macho") or {}
+        flags: list[str] = mo.get("flags") or []
+        bits = {"MACHO64": "64-bit", "MACHO32": "32-bit"}.get(str(model.get("class")), _dash(model.get("class")))
+        cpu = f"{_dash(str(mo.get('cputype') or '').lower())} ({_dash(str(mo.get('cpusubtype') or '').lower())})"
+        said = " ".join(sorted(shown(str(f)) for f in flags)) or "none"
+        return f"Mach-O {bits} {head}{_dash(model.get('type'))}, {cpu}, flags {said}"
+    machine = shown(model.get("machine_name") or "unknown machine")
+    pe: dict[str, Any] = model.get("pe") or {}
+    kind = f"type {_dash(model.get('type'))}" if fmt == "elf" else _dash(model.get("type"))
+    sub = f", subsystem {_dash(pe.get('subsystem'))}" if fmt == "pe" else ""
+    return f"{_dash(model.get('class'))} {head}{kind}, {machine} ({_dash(model.get('machine'))}){sub}"
+
+
+def _entry_fact(model: Model, where: str) -> str:
+    """The entry fact. A Mach-O model says where its entry comes from (`macho.entry_command`, `macho.entry_found`,
+    CONTRACT.md): the command with the address, else none and why; worded from those fields only."""
+    mo: dict[str, Any] = model.get("macho") or {}
+    if model.get("format") != "macho" or "entry_command" not in mo:
+        return f"{_dash(model.get('entry'))}{where}"
+    cmd = mo["entry_command"]
+    if cmd is None:
+        return "none (no LC_MAIN or LC_UNIXTHREAD read)"
+    if not mo.get("entry_found"):
+        return f"none (the {shown(str(cmd))} gives no address; see the notes)"
+    return f"{_dash(model.get('entry'))} ({shown(str(cmd))}){where}"
+
+
 def layout_facts(model: Model) -> Facts:
-    """What the file is, by the layout model: size, format, entry, schema."""
+    """What the file is, by the layout model: size, format, entry, the import and export counts, schema."""
     parser: dict[str, Any] = model.get("parser") or {}
     out: Facts = [("size", f"{_n(model['file_size'])} bytes")]
     if model.get("format") is None:
-        out.append(("format", "not recognised (format-inspector reads ELF and PE)"))
+        out.append(("format", "not recognised (format-inspector reads ELF, PE and Mach-O)"))
     else:
-        machine = shown(model.get("machine_name") or "unknown machine")
-        pe: dict[str, Any] = model.get("pe") or {}
-        kind = f"type {_dash(model.get('type'))}" if model["format"] == "elf" else _dash(model.get("type"))
-        sub = f", subsystem {_dash(pe.get('subsystem'))}" if model["format"] == "pe" else ""
-        out.append(
-            (
-                "format",
-                f"{_dash(model.get('class'))} {_dash(model.get('endian'))} endian, {kind},"
-                f" {machine} ({_dash(model.get('machine'))}){sub}",
-            )
-        )
-        rid = model.get("entry_region")
-        regions: list[dict[str, Any]] = model.get("regions") or []
-        names = {str(r["id"]): str(r["name"]) for r in regions}
-        where = f" in {shown(names.get(rid) or '?')} ({shown(rid)})" if rid else ""
-        out.append(("entry", f"{_dash(model.get('entry'))}{where}"))
-        if model["format"] == "pe":
+        out.append(("format", _format(model)))
+        if model["format"] != "macho-fat":  # a universal file has no entry of its own
+            rid = model.get("entry_region")
+            regions: list[dict[str, Any]] = model.get("regions") or []
+            names = {str(r["id"]): str(r["name"]) for r in regions}
+            where = f" in {shown(names.get(rid) or '?')} ({shown(rid)})" if rid else ""
+            out.append(("entry", _entry_fact(model, where)))
+        if model["format"] in ("pe", "macho"):
             dlls: list[dict[str, Any]] = model.get("imports") or []
             entries = sum(len(d.get("entries") or []) for d in dlls)
+            lib = ("DLL", "DLLs") if model["format"] == "pe" else ("library", "libraries")
             out.append(
                 (
                     "imports",
-                    f"{_count(model, 'imports', 'DLL')}, {_n(entries)} {'entry' if entries == 1 else 'entries'}",
+                    f"{_count(model, 'imports', *lib)}, {_n(entries)} {'entry' if entries == 1 else 'entries'}",
                 )
             )
             out.append(("exports", _count(model, "exports", "entry", "entries")))
@@ -150,11 +197,43 @@ def table(head: list[str], rows: Iterable[list[str]], indent: str = "  ") -> Ite
         yield (indent + "  ".join(cells)).rstrip()
 
 
-def layout_text(model: Model, name: str, digests: Model | None = None) -> Iterator[str]:
-    """The layout model as text: what the file is (with its digests, if given), then its regions and mappings."""
+def member_at(item: Model) -> str:
+    """Where a universal file's member is: its offset in the whole file and its size."""
+    return f"{hex(item['offset'])} in the file, {_n(item['size'])} bytes"
+
+
+def layout_text(model: Model, name: str, digests: Model | None = None, only: int | None = None) -> Iterator[str]:
+    """The layout model as text: what the file is (with its digests, if given), then its regions and mappings. A
+    universal file: then each member's own lines, indented under `slice <i>`; with `only`, member `only` alone."""
     facts = layout_facts(model)
     sums: Facts = [(k, str(digests[k])) for k in ("md5", "sha1", "sha256")] if digests else []
+    slices: list[dict[str, Any]] = model.get("slices") or []
+    if only is not None:
+        item = slices[only]
+        said = f"{only}, at {member_at(item)}; offsets below are from the member's first byte"
+        yield from _facts_text([("file", shown(name)), *facts[:1], *sums, ("slice", said)])
+        yield from _model_text(item["layout"], layout_facts(item["layout"])[1:])
+        return
     yield from _facts_text([("file", shown(name)), *facts[:1], *sums, *facts[1:]])
+    yield from _model_text(model, [])
+    for item in slices:
+        yield ""
+        yield f"slice {item['index']}"
+        lay: Model | None = item.get("layout")
+        head: Facts = [("at", f"{member_at(item)}; offsets below are from the member's first byte")]
+        lines = (
+            _facts_text([*head, ("not read", shown(item.get("reason") or "no reason given"))])
+            if lay is None
+            else chain(_facts_text([*head, *layout_facts(lay)[1:]]), _model_text(lay, []))
+        )
+        for ln in lines:
+            yield f"  {ln}" if ln else ""
+
+
+def _model_text(model: Model, facts: Facts) -> Iterator[str]:
+    """`facts`, then the model's regions, mappings, tables and notes."""
+    if facts:
+        yield from _facts_text(facts)
     regions: list[dict[str, Any]] = model.get("regions") or []
     if regions:
         yield ""
@@ -208,25 +287,27 @@ def _entry(e: dict[str, Any]) -> str:
 
 
 def _tables_text(model: Model) -> Iterator[str]:
-    """A PE's import and export entries, the first `LISTED` of each (an import by name or `#ordinal`)."""
+    """The import and export entries (a PE's, a Mach-O file's), the first `LISTED` of each (an import by name or
+    `#ordinal`; a library's load kind after it when it is not a plain import)."""
     dlls: list[dict[str, Any]] = model.get("imports") or []
     imports: list[list[str]] = []
     for d in dlls:
         entries: list[dict[str, Any]] = d.get("entries") or []
-        dll = shown(d["dll"]) + (" (delay)" if d.get("kind") == "delay" else "")
+        kind = d.get("kind")
+        dll = shown(d["dll"]) + (f" ({shown(str(kind))})" if kind not in (None, "import") else "")
         imports += [[dll, _entry(e)] for e in entries]
     exports: list[dict[str, Any]] = model.get("exports") or []
     for head, rows, cols in (
         (
             "imports",
             imports,
-            ["dll", "entry"],
+            ["library" if model.get("format") == "macho" else "dll", "entry"],
         ),
         (
             "exports",
             [
                 [
-                    str(e["ordinal"]),
+                    _dash(e.get("ordinal")),
                     shown(e["name"]) if e.get("name") else "-",
                     str(e["rva"]),
                     "forwarded to " + (shown(e["forwarder"]) or '""') if e.get("forwarder") is not None else "-",
@@ -306,20 +387,61 @@ def label_text(root: dict[str, Any]) -> str:
     return f"<{shown(root['name'])}> ({kind})" if root.get("name") else f"<{kind}>"
 
 
-def disasm_text(model: Model, tsv: bytes, name: str) -> Iterator[str]:
-    """The summary, then every decoded instruction by file offset: offset, address, bytes, instruction, target."""
-    yield from _facts_text([("file", shown(name)), *disasm_facts(model)])
+Walked = tuple[Model, bytes]  # a listing model and its instruction text
+
+
+def disasm_text(
+    model: Model, tsv: bytes, name: str, members: Sequence[Walked | None] = (), lay: Model | None = None,
+    only: int | None = None,
+) -> Iterator[str]:  # fmt: skip
+    """The summary, then every decoded instruction by file offset: offset, address, bytes, instruction, target. A
+    universal file (`lay` its layout model): the container's summary, then each member's (`members`, in `slices`
+    order) indented under `slice <i>`; with `only`, `model` and `tsv` are member `only`'s. A member's offsets are
+    shown in the whole file (its offset added)."""
+    items: list[dict[str, Any]] = (lay or {}).get("slices") or []
+    at: dict[int, int] = {x["index"]: x["offset"] for x in items}
+    if only is not None:
+        said = f"{only}, at {hex(at[only])} in the file"
+        yield from _facts_text([("file", shown(name)), ("slice", said), *disasm_facts(model)])
+        yield from _walk_text(model, tsv, only, at[only])
+        return
+    if model.get("format") != "macho-fat":
+        yield from _facts_text([("file", shown(name)), *disasm_facts(model)])
+        yield from _walk_text(model, tsv)
+        return
+    slices: list[dict[str, Any]] = model.get("slices") or []
+    said = f"{_n(len(slices))}, walked one after the other with shared caps"
+    yield from _facts_text([("file", shown(name)), ("members", said), disasm_facts(model)[-1]])
+    yield from _notes_text(model)
+    for i, item in enumerate(slices):
+        index, off = item["index"], at.get(item["index"], 0)
+        got = members[i] if i < len(members) else None
+        head: Facts = [("at", f"{hex(off)} in the file")]
+        lines = (
+            _facts_text([*head, ("not read", shown(item.get("reason") or "no reason given"))])
+            if got is None
+            else chain(_facts_text([*head, *disasm_facts(got[0])]), _walk_text(got[0], got[1], index, off))
+        )
+        yield ""
+        yield f"slice {index}"
+        for ln in lines:
+            yield f"  {ln}" if ln else ""
+
+
+def _walk_text(model: Model, tsv: bytes, index: int | None = None, base: int = 0) -> Iterator[str]:
+    """The listing's notes, then its lines; `base` added to every offset (member `index` of a universal file)."""
     yield from _notes_text(model)
     if not tsv:
         return
     yield ""
-    yield "listing (file offset, address, bytes, instruction; -> a direct target)"
+    where = "" if index is None else f"; member {index} starts at {hex(base)}"
+    yield f"listing (file offset, address, bytes, instruction; -> a direct target{where})"
     for kind, item in disasm_events(model, tsv):
         if kind == "gap":
-            yield f"  {item['offset']:>8x}  {gap_text(item)}"
+            yield f"  {item['offset'] + base:>8x}  {gap_text(item)}"
         elif kind == "label":
-            yield f"  {item['offset']:>8x}  {label_text(item)}"
+            yield f"  {item['offset'] + base:>8x}  {label_text(item)}"
         else:
             ln: Line = item
             to = f"  -> {ln.target}" if ln.target else ""
-            yield f"  {ln.offset:>8x}  {ln.vaddr:>8}  {ln.bytes_spaced:<30} {ln.instruction}{to}".rstrip()
+            yield f"  {ln.offset + base:>8x}  {ln.vaddr:>8}  {ln.bytes_spaced:<30} {ln.instruction}{to}".rstrip()

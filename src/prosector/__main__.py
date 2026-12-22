@@ -19,8 +19,8 @@ from collections.abc import Iterable
 import disassembler.__main__ as disassembler_cli
 import format_inspector.__main__ as format_inspector_cli
 from content_reader import hashes
-from disassembler import Caps, disassemble
-from format_inspector import layout, read_file, shown
+from disassembler import DEFAULT_TIME_S, Caps, disassemble
+from format_inspector import layout, member, read_file, shown
 
 from . import __version__
 from .report import bundle_problem
@@ -33,6 +33,8 @@ def _interrupt(signum: int, frame: object) -> None:
     raise KeyboardInterrupt  # SIGTERM and SIGHUP end the app like Ctrl-C: the window and the private folder go too
 
 
+TIME_HELP = f"seconds the walk may take (above 0; default {DEFAULT_TIME_S:g})"
+SLICE_HELP = "a universal file: member N only (from 0)"
 NEVER_RUN = "It reads the file's bytes; it never runs, loads or emulates them."
 
 
@@ -86,42 +88,38 @@ def _parser() -> argparse.ArgumentParser:
     ip.add_argument(
         "--schema",
         type=int,
-        choices=(1, 2),
+        choices=(1, 2, 3),
         default=None,
-        help="layout schema version (default: 1 for an ELF file, 2 for a PE file)",
+        help="layout schema version (default: 1 for an ELF file, 2 for a PE file, 3 for a Mach-O file)",
     )
+    ip.add_argument("--slice", type=int, default=None, help=SLICE_HELP)
     dp = sub.add_parser("disasm", help="the instructions a deterministic walk reaches from the file's walk roots")
     dp.add_argument("path")
     dp.add_argument("--json", action="store_true", help="print the disassembler/listing model instead")
     dp.add_argument(
         "--schema",
         type=int,
-        choices=(1, 2),
+        choices=(1, 2, 3),
         default=None,
-        help="listing schema version (default: 1 for an ELF file, 2 for a PE file)",
+        help="listing schema version (default: 1 for an ELF file, 2 for a PE file, 3 for a Mach-O file)",
     )
-    dp.add_argument("--tsv", help="with --json: write the instruction listing here")
+    dp.add_argument("--slice", type=int, default=None, help=SLICE_HELP)
+    dp.add_argument("--tsv", help="with --json: write the instruction listing here (a universal file: with --slice)")
     dp.add_argument("--idx", help="with --json: write the listing index (JSON) here")
-    dp.add_argument(
-        "--time-budget", type=disassembler_cli.seconds, default=None, help="seconds the walk may take (above 0)"
-    )
+    dp.add_argument("--time-budget", type=disassembler_cli.seconds, default=DEFAULT_TIME_S, help=TIME_HELP)
     rp = sub.add_parser("report", help="one self-contained HTML page: the layout map and the disassembly")
     rp.add_argument("path")
     rp.add_argument("-o", "--output", required=True, help="the HTML file to write")
     rp.add_argument(
         "--lines", type=_lines, default=None, help="instructions listed on the page (0 or more, default 10,000)"
     )
-    rp.add_argument(
-        "--time-budget", type=disassembler_cli.seconds, default=None, help="seconds the walk may take (above 0)"
-    )
+    rp.add_argument("--time-budget", type=disassembler_cli.seconds, default=DEFAULT_TIME_S, help=TIME_HELP)
     app = sub.add_parser("app", help="a window that shows the report page for any file dropped on it")
     app.add_argument("--port", type=int, default=0, help="the port on 127.0.0.1 (default: any free one)")
     app.add_argument("--no-browser", action="store_true", help="print the launch page's path instead of opening it")
     app.add_argument("--browser", choices=("auto", "app", "default"), default="auto", help="which window to open")
     app.add_argument("--lines", type=_lines, default=None, help="instructions listed on a page (default 10,000)")
-    app.add_argument(
-        "--time-budget", type=disassembler_cli.seconds, default=None, help="seconds the walk may take (above 0)"
-    )
+    app.add_argument("--time-budget", type=disassembler_cli.seconds, default=DEFAULT_TIME_S, help=TIME_HELP)
     di = sub.add_parser("desktop-install", help="add prosector to the applications menu (this user only)")
     di.add_argument("--uninstall", action="store_true", help="remove the menu entry and icon")
     return ap
@@ -232,18 +230,28 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.cmd == "inspect":
         if args.json:
-            pick = [] if args.schema is None else [f"--schema={args.schema}"]
+            pick = [f"--{k}={v}" for k, v in (("schema", args.schema), ("slice", args.slice)) if v is not None]
             return format_inspector_cli.main(["layout", *pick, "--", args.path])
         data = _read(args.path)
         if data is None:
             return 2
-        _write(layout_text(layout(data, args.schema), args.path, hashes(data)))
+        model = layout(data, args.schema)
+        if args.slice is not None:
+            try:
+                alone = member(data, args.slice, model)  # read as a separate file: its own table-text budget
+            except ValueError as e:  # not universal, no member N, or member N not read
+                print(f"prosector: {e}", file=sys.stderr)
+                return 2
+            slices = list(model["slices"])
+            slices[args.slice] = {**slices[args.slice], "layout": alone}
+            model = {**model, "slices": slices}
+        _write(layout_text(model, args.path, hashes(data), only=args.slice))
         return 0
     if args.cmd == "disasm":
         if args.json:
-            extra = [f"--{k}={v}" for k, v in (("tsv", args.tsv), ("idx", args.idx), ("schema", args.schema)) if v]
-            if args.time_budget is not None:
-                extra.append(f"--time-budget={args.time_budget}")
+            given = (("tsv", args.tsv), ("idx", args.idx), ("schema", args.schema), ("slice", args.slice))
+            extra = [f"--{k}={v}" for k, v in given if v not in (None, "")]
+            extra.append(f"--time-budget={args.time_budget}")
             return disassembler_cli.main(["listing", *extra, "--", args.path])
         if args.tsv or args.idx:
             print("prosector: --tsv and --idx go with --json", file=sys.stderr)
@@ -251,8 +259,14 @@ def main(argv: list[str] | None = None) -> int:
         data = _read(args.path)
         if data is None:
             return 2
-        r = disassemble(data, caps=Caps(time_s=args.time_budget), schema=args.schema)
-        _write(disasm_text(r.model, r.tsv, args.path))
+        lm = layout(data, args.schema)
+        try:
+            r = disassemble(data, lm, caps=Caps(time_s=args.time_budget), slice=args.slice)
+        except ValueError as e:  # no member N, member N not read, or not a universal file
+            print(f"prosector: {e}", file=sys.stderr)
+            return 2
+        walked = [(x.model, x.tsv) if x else None for x in r.members]
+        _write(disasm_text(r.model, r.tsv, args.path, walked, lm, args.slice))
         return 0
     if args.cmd == "app":
         return _app(args)

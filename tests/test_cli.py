@@ -7,7 +7,9 @@ import re
 from pathlib import Path
 
 import pytest
+import machogen as mg
 import pegen
+from entry_cases import entry_cases
 from elfbuild import BASE, CODE_OFF, Spec, Sym, build
 
 import disassembler.__main__ as disassembler_cli
@@ -111,7 +113,7 @@ def test_not_an_elf_file_is_said_and_exits_0(tmp_path: Path, capsys: pytest.Capt
     p.write_bytes(b"hello\n")
     rc, out = run(capsys, main, ["inspect", str(p)])
     assert rc == 0 and words(out)[5:] == [
-        "format not recognised (format-inspector reads ELF and PE)",
+        "format not recognised (format-inspector reads ELF, PE and Mach-O)",
         "schema format-inspector/layout@1",
         "",
         "notes from the headers (1)",
@@ -260,6 +262,7 @@ def test_schema_switch_reaches_both_tools_and_both_forms(tmp_path: Path, capsys:
         ("inspect", ["layout"], "format-inspector/layout@1", "format-inspector/layout@2"),
         ("disasm", ["listing"], "disassembler/listing@1", "disassembler/listing@2"),
     ):
+        three = two.replace("@2", "@3")
         fn = format_inspector_cli.main if cmd == "inspect" else disassembler_cli.main
         assert one in run(capsys, main, [cmd, "--json", p])[1]  # the default is @1
         rc, out = run(capsys, main, [cmd, "--json", "--schema", "2", p])
@@ -267,8 +270,12 @@ def test_schema_switch_reaches_both_tools_and_both_forms(tmp_path: Path, capsys:
         assert out == run(capsys, fn, [*tool, "--schema", "2", p])[1]  # still the tool's own bytes
         assert one in run(capsys, main, [cmd, "--schema", "1", p])[1]
         assert two in run(capsys, main, [cmd, "--schema", "2", p])[1]
+        rc, out = run(capsys, main, [cmd, "--json", "--schema", "3", p])
+        assert rc == 0 and three in out
+        assert out == run(capsys, fn, [*tool, "--schema", "3", p])[1]
+        assert three in run(capsys, main, [cmd, "--schema", "3", p])[1]
         with pytest.raises(SystemExit) as e:
-            main([cmd, "--schema", "3", p])
+            main([cmd, "--schema", "4", p])
         assert e.value.code == 2
     capsys.readouterr()
     pe = tmp_path / "a.exe"
@@ -354,3 +361,246 @@ def test_table_text_shows_an_unnamed_import_and_an_empty_forwarder() -> None:
     assert "#None" not in out and "a.dll -" in " ".join(out.split())
     w = " ".join(out.split())
     assert '1 f 0x1 forwarded to ""' in w and "2 - 0x2 -" in w
+
+
+def test_every_command_that_walks_has_a_default_time_budget(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`disasm` (text and --json, and the disassembler's own command) and `report` give the walk 20 s by default;
+    `--time-budget` overrides it; the app keeps 20 s for every page it makes."""
+    import prosector.__main__ as cli
+    import prosector.report as rep
+    from prosector.app import App
+
+    seen: list[float | None] = []
+
+    def spy(real: object) -> object:
+        def f(data: bytes, *a: object, caps: object = None, **kw: object) -> object:
+            c = caps if caps is not None else a[1]
+            seen.append(c.time_s)  # type: ignore[attr-defined]
+            return real(data, *a, caps=caps, **kw) if caps is not None else real(data, *a, **kw)  # type: ignore[operator]
+
+        return f
+
+    monkeypatch.setattr(cli, "disassemble", spy(cli.disassemble))
+    monkeypatch.setattr(disassembler_cli, "disassemble", spy(getattr(disassembler_cli, "disassemble")))
+    monkeypatch.setattr(rep, "disassemble", spy(rep.disassemble))
+    monkeypatch.setattr(rep, "bundle", lambda: ("window.ok=1", ".x{}"))
+    p = elf(tmp_path)
+    for argv in (["disasm", str(p)], ["disasm", "--json", str(p)], ["report", str(p), "-o", str(tmp_path / "r.html")]):
+        assert main(argv) == 0
+    assert disassembler_cli.main(["listing", str(p)]) == 0
+    assert main(["disasm", "--time-budget", "3", str(p)]) == 0
+    capsys.readouterr()
+    assert seen == [20.0, 20.0, 20.0, 20.0, 3.0]
+    assert App.__init__.__defaults__ is not None and 20.0 in App.__init__.__defaults__
+
+
+# --- Mach-O and universal files ([loader.h struct mach_header_64], [fat.h struct fat_header, struct fat_arch]) --------
+
+ARM64E = 2  # [machine.h CPU_SUBTYPE_ARM64E]
+G64 = mg.G()
+
+
+def macho(dylib: str = "/usr/lib/libSystem.B.dylib", sym: str = "_printf") -> bytes:
+    """mg.minimal() as an arm64e executable (flags TWOLEVEL and PIE) importing `sym` from `dylib`, a weak library
+    beside it, and exporting `_main` [loader.h struct dylib_command, struct symtab_command; nlist.h]."""
+    strs, idx = mg.strtab([sym, "_maybe"])
+    syms = G64.nlist(idx[0], mg.N_UNDF | mg.N_EXT, 0, mg.ordinal_desc(1)) + G64.nlist(
+        idx[1], mg.N_UNDF | mg.N_EXT, 0, mg.ordinal_desc(2, mg.N_WEAK_REF)
+    )
+    cmds = [
+        G64.dylib(dylib),
+        G64.dylib("/usr/lib/libW.dylib", mg.LC_LOAD_WEAK_DYLIB),
+        G64.symtab(0x4000, 2, 0x4000 + len(syms), len(strs)),
+    ]
+    return mg.with_linkedit(
+        G64, cmds, syms + strs, cputype=mg.CPU_ARM64, cpusubtype=ARM64E, flags=mg.MH_TWOLEVEL | mg.MH_PIE
+    )
+
+
+def fat(tmp_path: Path, members: list[bytes], name: str = "fat") -> Path:
+    p = tmp_path / name
+    p.write_bytes(mg.universal(members))
+    return p
+
+
+def test_inspect_a_macho_file_says_class_kind_machine_flags_and_the_tables(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """[loader.h struct mach_header_64] (magic, filetype MH_EXECUTE, flags MH_TWOLEVEL MH_PIE), [machine.h
+    CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64E]; libraries by [loader.h struct dylib_command]."""
+    p = tmp_path / "m"
+    p.write_bytes(macho())
+    rc, out = run(capsys, main, ["inspect", str(p)])
+    w = words(out)
+    assert rc == 0
+    assert "format Mach-O 64-bit little endian, EXECUTE, arm64 (arm64e), flags PIE TWOLEVEL" in w
+    assert "entry 0x100000f00 (LC_MAIN) in __TEXT,__text (sect:1.0)" in w
+    assert "schema format-inspector/layout@3 (format-inspector 0.4.0)" in w
+    assert "imports 2 libraries, 2 entries" in w and "exports 0 entries" in w
+    assert "imports (2)" in w and "library entry" in w
+    assert "/usr/lib/libSystem.B.dylib _printf" in w and "/usr/lib/libW.dylib (weak) _maybe" in w
+
+
+def test_a_hostile_macho_names_are_shown_escaped(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    p = tmp_path / "h"
+    p.write_bytes(macho(dylib=HOSTILE.strip(), sym="_\x1b[2J"))
+    for cmd in (["inspect"], ["disasm"]):
+        rc, out = run(capsys, main, [*cmd, str(p)])
+        assert rc == 0 and "\x1b" not in out and "\u202e" not in out
+    rc, out = run(capsys, main, ["inspect", str(p)])
+    assert shown(HOSTILE.strip()) in out and shown("_\x1b[2J") in out
+
+
+def test_inspect_a_universal_file_lists_each_member_under_its_slice(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """[fat.h struct fat_header, struct fat_arch]: the container's facts and regions, then each member's own lines
+    (offsets from its first byte) indented under `slice <i>`."""
+    x86, arm = mg.minimal(), macho()
+    p = fat(tmp_path, [x86, arm])
+    rc, out = run(capsys, main, ["inspect", str(p)])
+    w = words(out)
+    lines = out.splitlines()
+    assert rc == 0
+    assert "format universal, 2 members (2 read): x86_64, arm64e" in w
+    assert "schema format-inspector/layout@3 (format-inspector 0.4.0)" in w
+    assert not any(x.startswith("entry") for x in w[: w.index("slice 0")])
+    assert any(ln.split()[:3] == ["slice:1", "slice", "arm64e"] for ln in w)
+    s0, s1 = lines.index("slice 0"), lines.index("slice 1")
+    assert lines[s0 + 1].split() == [
+        "at",
+        "0x1000",
+        "in",
+        "the",
+        "file,",
+        "16,640",
+        "bytes;",
+        "offsets",
+        "below",
+        "are",
+        "from",
+        "the",
+        "member's",
+        "first",
+        "byte",
+    ]
+    assert lines[s1 + 1].startswith("  at ") and all(ln.startswith("  ") or not ln for ln in lines[s0 + 1 : s1])
+    assert "format Mach-O 64-bit little endian, EXECUTE, x86_64 (x86_64_all), flags DYLDLINK NOUNDEFS PIE TWOLEVEL" in w
+    assert "format Mach-O 64-bit little endian, EXECUTE, arm64 (arm64e), flags PIE TWOLEVEL" in w
+    assert "/usr/lib/libSystem.B.dylib _printf" in w
+
+
+def test_universal_hostile_members_are_said(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """[fat.h struct fat_arch]: a member that is not Mach-O and a member past the end of the file are not read, and
+    say why (the format line counts every member and marks those not read, by the table's CPU type); 17 members: 16
+    read and the cut said."""
+    import struct
+
+    raw = bytearray(mg.universal([mg.minimal(), b"\x7fELF" + bytes(60), mg.minimal()]))
+    struct.pack_into(">I", raw, 8 + 20 * 2 + 8, len(raw) + 0x1000)  # member 2 starts past the end
+    p = tmp_path / "bad"
+    p.write_bytes(bytes(raw))
+    for cmd in ("inspect", "disasm"):
+        rc, out = run(capsys, main, [cmd, str(p)])
+        w = words(out)
+        assert rc == 0, cmd
+        assert "not read the member does not start with a Mach-O header" in w
+        assert "not read the member starts past the end of the file" in w
+    rc, out = run(capsys, main, ["inspect", str(p)])
+    assert "format universal, 3 members (1 read): x86_64, 0x0 (not read), X86_64 (not read)" in words(out)
+    p17 = tmp_path / "f17"
+    p17.write_bytes(mg.universal([mg.minimal()] * 17, align=4))
+    rc, out = run(capsys, main, ["inspect", str(p17)])
+    w = words(out)
+    assert rc == 0 and "format universal, 17 members (16 examined, 16 read): " + ", ".join(["x86_64"] * 16) in w
+    assert "slices: 16 of 17 shown" in w and "slice 15" in out and "slice 16" not in out
+    rc, out = run(capsys, main, ["disasm", str(p17)])
+    assert rc == 0 and "slices: 16 of 17 shown" in words(out)
+
+
+def test_disasm_a_universal_file_lists_each_member_by_whole_file_offset(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Ruling X: a member's listing rows show offsets in the whole file (the member's offset added) and say where the
+    member starts; `--slice N` prints member N alone, the same way."""
+    p = fat(tmp_path, [mg.minimal(), mg.minimal()])
+    rc, out = run(capsys, main, ["disasm", str(p)])
+    w = words(out)
+    lines = out.splitlines()
+    assert rc == 0 and "members 2, walked one after the other with shared caps" in w
+    i = lines.index("slice 1")
+    assert lines[i + 1].split() == ["at", "0x6000", "in", "the", "file"]
+    assert "arch x86 (64 little)" in w
+    cap = "listing (file offset, address, bytes, instruction; -> a direct target; member 1 starts at 0x6000)"
+    assert cap in w and "6f00 100000f00 c3 ret" in w and "1f00 100000f00 c3 ret" in w
+    rc, out = run(capsys, main, ["disasm", "--slice", "1", str(p)])
+    w = words(out)
+    assert rc == 0 and "slice 1, at 0x6000 in the file" in w and cap in w and "6f00 100000f00 c3 ret" in w
+    assert "1f00 100000f00 c3 ret" not in w
+
+
+def test_slice_reaches_both_commands_and_both_forms(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """`--slice N` prints member N: `inspect --json` is format-inspector's own output for it (the model of the member's
+    bytes alone), `disasm --json` the disassembler's; a thin file, no member N or a member not read: exit 2."""
+    members = [mg.minimal(), macho()]
+    p = str(fat(tmp_path, [*members, b"\0" * 64]))
+    one = tmp_path / "one"
+    one.write_bytes(members[1])
+    rc, out = run(capsys, main, ["inspect", "--json", "--slice", "1", p])
+    assert rc == 0 and out == run(capsys, format_inspector_cli.main, ["layout", str(one)])[1]
+    assert out == run(capsys, format_inspector_cli.main, ["layout", "--slice", "1", p])[1]
+    rc, out = run(capsys, main, ["disasm", "--json", "--slice", "1", p])
+    assert rc == 0 and out == run(capsys, disassembler_cli.main, ["listing", str(one)])[1]
+    rc, out = run(capsys, main, ["inspect", "--slice", "1", p])
+    w = words(out)
+    assert (
+        rc == 0 and "slice 1, at 0x6000 in the file, 16,640 bytes; offsets below are from the member's first byte" in w
+    )
+    assert "format Mach-O 64-bit little endian, EXECUTE, arm64 (arm64e), flags PIE TWOLEVEL" in w
+    assert "slice 0" not in out and f"file {p}" in w
+    for argv, why in (
+        (["inspect", "--slice", "3", p], "slice 3 is out of range: 3 of 3 members read"),
+        (["inspect", "--json", "--slice", "3", p], "slice 3 is out of range"),
+        (["inspect", "--slice", "2", p], "slice 2 is not read: "),
+        (["inspect", "--slice", "0", str(one)], "slice 0: the file is not a universal file"),
+        (["disasm", "--slice", "3", p], "slice 3 is out of range"),
+        (
+            ["disasm", "--slice", "2", p],
+            "prosector: slice 2 is not read: the member does not start with a Mach-O header",
+        ),
+        (["disasm", "--json", "--slice", "2", p], "disassembler: slice 2 is not read: "),
+        (["disasm", "--slice", "0", str(one)], "not a universal file"),
+        (["disasm", "--json", "--slice", "0", str(one)], "not a universal file"),
+    ):
+        assert main(argv) == 2, argv
+        assert why in capsys.readouterr().err, argv
+
+
+def test_slice_n_is_the_member_read_alone(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """[fat.h struct fat_arch] "file offset to this object file": `inspect --slice N` and `disasm --slice N` read
+    member N as a separate file, with its own table-text budget; the whole file's lines show the container's model,
+    where an earlier member spent the budget the members share."""
+    p = str(fat(tmp_path, list(mg.shared_budget_members())))
+    rc, out = run(capsys, main, ["inspect", "--slice", "1", p])
+    w = words(out)
+    assert rc == 0 and "exports 1 entry" in w and "table_text: 0 of 1 shown" not in w
+    rc, out = run(capsys, main, ["inspect", p])
+    assert rc == 0 and "exports 0 entries" in words(out)[words(out).index("slice 1") :]
+    rc, out = run(capsys, main, ["disasm", "--slice", "1", p])
+    assert rc == 0 and "walk roots 3 (entry 1, export 1, section 1)" in words(out)
+
+
+@pytest.mark.parametrize("case", entry_cases(), ids=lambda c: c[0])
+def test_a_macho_files_entry_is_worded_from_its_entry_command(
+    case: tuple[str, bytes, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """[loader.h struct entry_point_command] LC_MAIN, [loader.h struct thread_command] LC_UNIXTHREAD: the entry fact
+    comes from `macho.entry_command` and `macho.entry_found` (never from error text): the command it is from, or none
+    and why, so an entry of 0x0 is printed only when the command gave it."""
+    _, data, said = case
+    p = tmp_path / "m"
+    p.write_bytes(data)
+    rc, out = run(capsys, main, ["inspect", str(p)])
+    assert rc == 0 and f"entry {said}" in words(out)

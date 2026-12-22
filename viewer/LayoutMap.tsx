@@ -19,8 +19,9 @@ import {
   type SlotCounts,
 } from './scale'
 
-// A disk ↔ memory map of a file's layout model (ELF, PE): file column left, memory column right, connectors from
-// each loader-mapped segment's file bytes (an ELF LOAD, a PE section) to where they land in memory. Draws facts only; inferences arrive from the host as
+// A disk ↔ memory map of a file's layout model (ELF, PE, Mach-O; a universal file's container maps nothing, so its map
+// is the file column alone, full width): file column left, memory column right, connectors from each loader-mapped segment's file bytes (an ELF LOAD,
+// a PE section, a Mach-O segment) to where they land in memory. Draws facts only; inferences arrive from the host as
 // `highlights` and are drawn as a dashed outline + tooltip ("inferred: …"). Imports nothing outside this folder.
 //
 // Crafted headers can declare tens of thousands of regions. The map draws at most BAND_BUDGET bands per column (runs
@@ -48,26 +49,35 @@ const HINT = 'Hover, tap or Tab to a band for its offsets and sizes; click or En
 
 /** The map's key and how-to hint, shown by the host (the map reports `grouped` / `inferred` through `onKey`).
  * `grouped` lists the "N regions" group band, `inferred` the dashed outline of a host-supplied inference; `format` (the
- * model's) words the mapped segments (an ELF LOAD, a PE section). */
+ * model's) words the mapped segments (an ELF LOAD, a PE section, a Mach-O segment) and the padding (an ELF's page
+ * slack, a universal file's alignment padding; none in a PE or a Mach-O file). */
 export function LayoutKey({ grouped = false, inferred = false, format = null }: Partial<LayoutKeyInfo> & { format?: string | null }): JSX.Element {
   return (
     <div className="lm lm-key">
       <p className="lm-key-hint">{HINT}</p>
-      <Legend grouped={grouped} inferred={inferred} pe={format === 'pe'} />
+      <Legend grouped={grouped} inferred={inferred} format={format} />
     </div>
   )
 }
 
-function Legend({ grouped, inferred, pe }: { grouped: boolean; inferred: boolean; pe: boolean }): JSX.Element {
+const LOAD_WORD: Record<string, string> = {
+  pe: 'section or headers, as the loader maps them',
+  macho: 'segment, as the loader maps it',
+}
+const SLACK_WORD: Record<string, string | null> = { pe: null, macho: null, 'macho-fat': 'padding (to a member\u2019s alignment)' }
+
+function Legend({ grouped, inferred, format }: { grouped: boolean; inferred: boolean; format: string | null }): JSX.Element {
+  const slack = format && format in SLACK_WORD ? SLACK_WORD[format] : 'page slack'
+  const fat = format === 'macho-fat'
   return (
     <ul className="lm-legend" aria-label="Legend">
       <li><i className="lm-sw header" />header</li>
       <li><i className="lm-sw code" />code (X)</li>
       <li><i className="lm-sw data" />data</li>
       <li><i className="lm-sw noload" />not loaded</li>
-      <li><i className="lm-sw load" />{pe ? 'section or headers, as the loader maps them' : 'LOAD segment'}</li>
+      {fat ? <li><i className="lm-sw data" />member (a Mach-O file of its own)</li> : <li><i className="lm-sw load" />{(format && LOAD_WORD[format]) || 'LOAD segment'}</li>}
       <li><i className="lm-sw gap" />gap (uncovered)</li>
-      {!pe && <li><i className="lm-sw slack" />page slack</li>}
+      {slack && <li><i className="lm-sw slack" />{slack}</li>}
       <li><i className="lm-sw overlay" />overlay (after the last covered byte)</li>
       <li><i className="lm-sw zero" />zero-fill (memory only)</li>
       <li><i className="lm-sw entry" />entry point</li>
@@ -112,6 +122,10 @@ function role(r: Region, format: string | null): string {
     case 'rich_header':
     case 'pe_header':
     case 'section_table':
+    case 'mach_header':
+    case 'load_commands':
+    case 'fat_header':
+    case 'fat_arch_table':
       return 'header'
     case 'segment':
       return isLoadSegment(r, format) ? 'load' : 'bracket'
@@ -122,6 +136,7 @@ function role(r: Region, format: string | null): string {
     case 'gap':
       return 'gap'
     case 'page_slack':
+    case 'fat_padding':
       return 'slack'
     case 'overlay':
       return 'overlay'
@@ -130,6 +145,7 @@ function role(r: Region, format: string | null): string {
     case 'coff_symbols':
       return 'noload'
     case 'data_dir':
+    case 'linkedit_data':
       return r.mem ? 'data' : 'noload' // the certificate table is in the file only
     default:
       return 'data'
@@ -522,8 +538,10 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
   const ctx: Ctx = useMemo(() => ({ HEAD, narrow, uid, byId, format }), [HEAD, narrow, uid, byId, format])
 
   const W = width
+  // a universal file's container maps nothing (each member maps its own): the file column alone, full width
+  const fileOnly = model.format === 'macho-fat' && !lay.mem.length
   const gutter = clamp(W * 0.14, 34, 140)
-  const colW = Math.max(40, (W - gutter) / 2)
+  const colW = fileOnly ? W : Math.max(40, (W - gutter) / 2)
   const memX = colW + gutter // the file column starts at x 0 and ends at colW
   const H = HEAD + colH + FOOT
 
@@ -839,21 +857,25 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
             <title>{headTip('File on disk', fileSub)}</title>
             {fit(narrow ? narrowHead('File', 'file') : 'File on disk', colW)}
           </text>
-          <text x={memX + 2} y={16} className="lm-head">
-            <title>{headTip(memTitle, memLine)}</title>
-            {fit(narrow ? narrowHead(loaded ? 'Memory' : 'Addresses', 'mem') : memTitle, colW)}
-          </text>
+          {!fileOnly && (
+            <text x={memX + 2} y={16} className="lm-head">
+              <title>{headTip(memTitle, memLine)}</title>
+              {fit(narrow ? narrowHead(loaded ? 'Memory' : 'Addresses', 'mem') : memTitle, colW)}
+            </text>
+          )}
           {!narrow && (
             <>
               <text x={2} y={31} className="lm-t dim">
                 {fit(fileSub, colW)}
               </text>
-              <text x={memX + 2} y={31} className="lm-t dim">
-                {fit(memLine, colW)}
-              </text>
+              {!fileOnly && (
+                <text x={memX + 2} y={31} className="lm-t dim">
+                  {fit(memLine, colW)}
+                </text>
+              )}
             </>
           )}
-          {!lay.mem.length && (
+          {!lay.mem.length && !fileOnly && (
             <text x={memX + 4} y={HEAD + 16} className="lm-t dim">
               {fit('nothing mapped', colW)}
             </text>

@@ -27,7 +27,7 @@ MAX_DLLS, MAX_IMPORT_ENTRIES, MAX_EXPORTS = 512, 20_000, 20_000  # caps, each re
 MAX_TABLE_TEXT = (
     3 * 1024 * 1024
 )  # characters of names and forwarders in all; the cut is in `limits`. A control character
-# is 6 bytes of JSON, so the page of the worst file stays under 20 MiB
+# is 6 bytes of JSON (a \u escape), so this text is at most 18 MiB of JSON
 
 # PE32 / PE32+ field offsets inside the optional header [PE §Optional Header Standard Fields (Image Only)],
 # [PE §Optional Header Windows-Specific Fields (Image Only)]
@@ -118,9 +118,9 @@ class PeHeaders:
         return points, owners
 
     def section_file_offset(self, s: Section) -> int:
-        """Where a section's data is in the file: PointerToRawData, or with low alignment its RVA, as
-        [PE §Section Data] states: "the physical offset for section data is the same as the RVA"."""
-        return s.virtual_address if self.low_alignment else s.pointer_to_raw_data
+        """Where a section's data is in the file: PointerToRawData, as written. With low alignment [PE §Section Data]
+        says it must equal the RVA; a file that breaks that is kept as written, and the layout says so."""
+        return s.pointer_to_raw_data
 
 
 def _u(data: bytes, off: int, fmt: str) -> int | None:
@@ -331,6 +331,7 @@ class _Desc:
     name: int | None
     lookup: int | None
     iat: int | None
+    va_form: bool = False  # a delay-load row with RvaBased clear: its name table holds VAs too
 
 
 def _rows(data: bytes, h: PeHeaders, rva: int, size: int, what: str, note: Note) -> tuple[list[bytes], int]:
@@ -399,7 +400,7 @@ def _descriptors(data: bytes, h: PeHeaders, note: Note) -> tuple[list[_Desc], in
                         note(f"{what}: {k} 0x{va:x} is a VA (RvaBased clear) below ImageBase 0x{h.image_base:x}")
                     fields[k] = va - h.image_base if va >= h.image_base else 0
             n_, a_, t_ = fields.values()
-            out.append(_Desc("delay", what, n_ or None, t_ or None, a_ or None))
+            out.append(_Desc("delay", what, n_ or None, t_ or None, a_ or None, not attrs & 1))
     return out, total
 
 
@@ -413,6 +414,20 @@ def _lookup_word(h: PeHeaders, v: int, what: str, note: Note) -> tuple[bool, int
     if h.plus and v >> 31:
         note(f"{what}: bits 62-31 must be zero in an import by name")
     return False, v & 0x7FFFFFFF
+
+
+def _va_word(h: PeHeaders, v: int, what: str, note: Note) -> tuple[bool, int | None]:
+    """One Delay Import Name Table entry of a row with RvaBased clear. A reading, labelled as such: [PE §Attributes]
+    says that form's fields "are virtual addresses (pointers) rather than RVAs" and gives the name table's access
+    as `pINT->u1.AddressOfData->Name[0]`, a pointer; so an entry by name is a VA, read as VA - ImageBase (None below
+    ImageBase). An entry by ordinal is as in [PE §Import Lookup Table]."""
+    top = 63 if h.plus else 31
+    if v >> top & 1:
+        return _lookup_word(h, v, what, note)
+    if v < h.image_base:
+        note(f"{what}: 0x{v:x} is a VA (RvaBased clear) below ImageBase 0x{h.image_base:x}")
+        return False, None
+    return False, v - h.image_base
 
 
 def _count_words(data: bytes, h: PeHeaders, starts: list[int], w: int, note: Note) -> dict[int, int]:
@@ -485,9 +500,11 @@ def imports(data: bytes, h: PeHeaders, note: Note, limits: Limits, budget: Budge
             if v == 0:
                 break
             what = f"{d.what}: entry {len(entries)}"
-            by_ordinal, x = _lookup_word(h, v, what, note)
+            by_ordinal, x = _lookup_word(h, v, what, note) if not d.va_form else _va_word(h, v, what, note)
             if by_ordinal:
                 entries.append((None, x, None))
+            elif x is None:
+                entries.append((None, None, None))
             else:
                 # [PE §Hint/Name Table]: a 2-byte Hint, then the Name
                 hint = read(data, h, x, 2)

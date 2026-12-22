@@ -1,6 +1,6 @@
 # prosector
 
-prosector looks at an ELF or PE file's bytes without running them and tells you what is there: how the file sits on disk
+prosector looks at an ELF, PE or Mach-O file's bytes without running them and tells you what is there: how the file sits on disk
 and how a loader would map it, and the instructions a deterministic walk reaches from its entry point, symbols and
 init arrays. It prints readable text, versioned JSON, or one self-contained HTML page with a disk-to-memory map, a
 hex view, the strings and the listing.
@@ -16,11 +16,11 @@ C program ([`site/demo.c`](site/demo.c)).
 
 | Part | Path | What |
 |---|---|---|
-| format-inspector | `tools/format-inspector/` | the layout of an ELF or PE file: regions, loader mappings, entry, page slack (ELF), gaps, overlay, and for PE the imports and exports; schemas `format-inspector/layout@1` (ELF) and `@2` (ELF and PE). Standard library only |
-| disassembler | `tools/disassembler/` | the code a deterministic walk reaches ([Capstone](https://www.capstone-engine.org/) 5.0.9), and the executable bytes it never reached, in an ELF or PE file; schemas `disassembler/listing@1` (ELF) and `@2` (ELF and PE) |
+| format-inspector | `tools/format-inspector/` | the layout of an ELF, PE or Mach-O file: regions, loader mappings, entry, page slack (ELF), gaps, overlay, and for PE the imports and exports; schemas `format-inspector/layout@1` (ELF), `@2` (ELF and PE) and `@3` (also Mach-O and universal files). Standard library only |
+| disassembler | `tools/disassembler/` | the code a deterministic walk reaches ([Capstone](https://www.capstone-engine.org/) 5.0.9), and the executable bytes it never reached, in an ELF, PE or Mach-O file; schemas `disassembler/listing@1` (ELF), `@2` (ELF and PE) and `@3` (also Mach-O) |
 | content-reader | `tools/content-reader/` | the digests (MD5, SHA-1, SHA-256) and the printable ASCII and UTF-16LE strings; schemas `content-reader/hashes@1`, `content-reader/strings@1`. Standard library only |
 | the command | `src/prosector/` | `prosector inspect`, `disasm`, `report` over both tools; `app` and `desktop-install`, a window and a menu icon for `report` |
-| viewer | `viewer/` | the layout map, a React component for `format-inspector/layout@1` and `@2` |
+| viewer | `viewer/` | the layout map, a React component for `format-inspector/layout@1`, `@2` and `@3` (a universal file: one member at a time) |
 | report page | `report/` | the script `prosector report` inlines: the viewer's views mounted on the page's data |
 
 ## Install
@@ -87,7 +87,7 @@ prosector report a.out -o a.html           # one HTML page: map, hex, strings, l
   invisible characters are written as `\x..` / `\u....` escapes, so a name cannot drive your terminal or reorder
   what you read.
 - A path that cannot be read, or is not a regular file (a directory, FIFO or device is never read), exits 2, and so
-  does an output file that cannot be written or names the input file. A file that is neither ELF nor PE is said so and exits 0.
+  does an output file that cannot be written or names the input file. A file that is none of ELF, PE, Mach-O or a universal file is said so and exits 0.
 
 ### The report page
 Two tabs. **Anatomy:** the disk-to-memory map and its key, the table of regions, the selected region's fields, and a
@@ -140,16 +140,27 @@ Each model names itself in its `schema` field; the files are JSON Schema.
 | `disassembler/listing@1` | `tools/disassembler/schema/listing-1.schema.json` | an ELF file: architecture, walk roots, blocks, gaps not walked, indirect branches, conflicts, limits, errors; the listing (tab-separated) and its index ride beside it |
 | `format-inspector/layout@2` | `tools/format-inspector/schema/layout-2.schema.json` | the same, for ELF and PE; a PE file adds its sections, imports, exports and entry |
 | `disassembler/listing@2` | `tools/disassembler/schema/listing-2.schema.json` | the same, for ELF and PE |
+| `format-inspector/layout@3` | `tools/format-inspector/schema/layout-3.schema.json` | the same, for ELF, PE, Mach-O and universal files; a Mach-O file adds its segments, sections, dylibs, imports and exports |
+| `disassembler/listing@3` | `tools/disassembler/schema/listing-3.schema.json` | the same, for ELF, PE and Mach-O |
 
 A PE file (Windows executable or DLL) is read into `layout@2` and walked into `listing@2`: its sections, imports,
 exports, entry point, TLS callbacks and `.pdata` function table. The default is ELF `@1` and PE `@2`; `--schema 1` or
 `--schema 2` on `inspect` and `disasm` picks one (`@1` cannot hold a PE file, and says so). The rules follow
 Microsoft's "PE Format" specification.
 
+A Mach-O file (macOS or iOS executable, dylib or bundle) is read into `layout@3` and walked into `listing@3`, and the
+default for it is `@3` (`--schema 1` or `--schema 2` gives an empty model that says `@3` is needed). A universal
+file (several Mach-O files in one) has `format: "macho-fat"` and a `slices[]` list, each slice with its own layout;
+`--slice N` on `inspect` and `disasm` reads member N alone, and its model equals that of the same member as a
+separate file (the members in `slices[]` share one budget of table text, so a member there may list less). The report page has a member switch above its tabs; a member's listing shows offsets in the whole
+file. The rules follow Apple's published headers.
+
 Field by field: `tools/format-inspector/README.md` and `tools/disassembler/README.md`. What may change and how:
 `CONTRACT.md`.
 
-Architectures decoded: x86, x86-64, ARM (and Thumb), AArch64, MIPS32/64, PowerPC 32/64, SPARC. ELF and PE (x86, x86-64, ARM Thumb-2, ARM64).
+Architectures decoded: in an ELF file x86, x86-64, ARM (and Thumb), AArch64, MIPS32/64, PowerPC 32/64, SPARC; in a PE
+file x86, x86-64, ARM64 and ARM Thumb-2; in a Mach-O file x86, x86-64 and ARM64 (32-bit ARM and PowerPC Mach-O files
+are read for their layout, not walked).
 
 ## As a library
 
@@ -195,7 +206,6 @@ own light or dark palette (`tools/format-inspector/README.md`, "Theming contract
 - **0.2:** lenses, small pure rules over the tools' facts (with the interface they plug into), once the facts they read
   ship here too.
 - A neutral tool for entropy (strings and hashes are in content-reader).
-- PE support, with its own design.
 
 ## Security
 See `SECURITY.md`. Please report problems privately.

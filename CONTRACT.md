@@ -8,30 +8,57 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
 |---|---|---|
 | `format-inspector/layout@1` | `tools/format-inspector/schema/layout-1.schema.json` | `prosector inspect --json`, `python -m format_inspector layout`, `format_inspector.layout()` |
 | `format-inspector/layout@2` | `tools/format-inspector/schema/layout-2.schema.json` | the same, with `--schema 2` (always for a PE file) |
+| `format-inspector/layout@3` | `tools/format-inspector/schema/layout-3.schema.json` | the same, with `--schema 3` (always for a Mach-O or universal file) |
 | `content-reader/hashes@1` | `tools/content-reader/schema/hashes-1.schema.json` | `python -m content_reader hashes`, `content_reader.hashes()` |
 | `content-reader/strings@1` | `tools/content-reader/schema/strings-1.schema.json` | `python -m content_reader strings`, `content_reader.strings()` |
 | `disassembler/listing@1` | `tools/disassembler/schema/listing-1.schema.json` | `prosector disasm --json`, `python -m disassembler listing`, `disassembler.disassemble().model` |
 | `disassembler/listing@2` | `tools/disassembler/schema/listing-2.schema.json` | the same, with `--schema 2` (always for a PE file) |
+| `disassembler/listing@3` | `tools/disassembler/schema/listing-3.schema.json` | the same, with `--schema 3` (always for a Mach-O or universal file) |
 | `disassembler/listing-index@1` | described in `tools/disassembler/README.md` (The listing) | `--idx`, `disassemble().index` |
 
 - Every model names itself in its `schema` field. A reader names the one `@n` it understands and refuses any other.
-- **Which version is emitted.** An ELF file (or a file nothing recognises) gets `@1` unless `--schema 2` (`schema=2`) is
-  asked for; its `@2` model is its `@1` model with the new id. A PE file has no `@1` model (its region kinds, `format`
-  and `class` are `@2` values): it gets `@2` by default, and `--schema 1` on it gives an empty `@1`-shaped model whose
-  `errors` says a PE file needs `@2`. `listing@n` follows the `layout@n` it was walked from. The release that makes
-  `@2` the default for every file is a later one (see "How a new version arrives").
+- **Which version is emitted.** The default is by format: an ELF file (or a file nothing recognises) gets `@1`, a PE
+  file `@2`, a Mach-O or universal file `@3`. `--schema n` (`schema=n`, n = 1, 2 or 3) asks for one: an ELF file's `@2`
+  and `@3` models are its `@1` model with the new id, a PE file's `@3` model its `@2` model with the new id. A PE file
+  has no `@1` model (its region kinds, `format` and `class` are `@2` values) and a Mach-O file no `@1` or `@2` model:
+  asked for one, each gives an empty model of that schema whose `errors` says which schema the file needs.
+  `listing@n` follows the `layout@n` it was walked from. The release that makes `@3` the default for every file is a
+  later one (see "How a new version arrives").
+- `layout@3` is `layout@2` plus: `format` values `macho` and `macho-fat`; `class` values `MACHO32`, `MACHO64`, `FAT32`,
+  `FAT64`; the region kinds `mach_header`, `load_commands`, `linkedit_data`, `encrypted`, `fileset_entry`,
+  `fat_header`, `fat_arch_table`, `slice`, `fat_padding`; import kinds `weak`, `reexport`, `lazy`, `upward`, an
+  optional `weak` on an import entry, and any string as an import's `dll` (a Mach-O file also uses `(self)`,
+  `(dynamic lookup)`, `(executable)`, `(flat)`); an export's `ordinal` may be null, with the optional `resolver` and
+  `kind` (`regular`, `thread_local`, `absolute`); the optional objects `macho` and `slices` (a universal file's
+  members, each with its own `layout` model, which has no `slices`; those models share one table-text budget, while
+  a member read alone, `member(data, n)` or `--slice N`, has its own and equals the model of its bytes as a separate
+  file). A Mach-O model has no `page_size`. A Mach-O model's `macho.entry_command` (`LC_MAIN`, `LC_UNIXTHREAD`
+  or null) names the command `entry` comes from, null when neither was read, and `macho.entry_found` says whether it
+  gave an address; when it gave none, or there is none, `entry` is `0x0` with no `entry_region` (the field keeps its
+  `@1`/`@2` shape) and only these two fields tell that apart from an entry at address 0.
+  A file starting with a universal magic is read as one only when its arch table fits in the file and one of the
+  first 16 entries (the members read) holds a Mach-O header; otherwise it is not recognised, with the reason.
+  A Mach-O re-export (its `forwarder` is `<ordinal>:<name>`) has `rva` `0x0`: loader.h gives it no offset, and `rva` is required. The
+  `export_trie_nodes` entry of `limits` counts, as its `total`, the node references found in the nodes walked: a
+  lower bound on the trie's nodes.
+- `listing@3` is `listing@2` plus: `format` values `macho` and `macho-fat`; the walk root kind `thread`; the optional
+  `slices` (one listing per member of a universal file, which has no blocks or roots of its own; a member's listing
+  has no `slices`).
 - The instruction listing (`--tsv`, `disassemble().tsv`: one tab-separated line per instruction, its columns in the
   disassembler README) belongs to `disassembler/listing@1`.
 - The JSON is the tool's own: `prosector … --json` hands over to the tool's CLI, so both print the same bytes.
 - The same bytes, caps and tool version give the same output, byte for byte (only a time budget can cut a walk
   differently, and then `limits` says so).
-- The viewer (`viewer/`) reads `format-inspector/layout@1` and `@2` through their TypeScript mirror `viewer/model.ts`:
-  the `@1` types (`LayoutModel`, `Region`, `RegionKind`, …) are unchanged, and beside them the `@2` types are a superset
-  (`LayoutModel2`, `Region2`, `RegionKind2`, `Import`, `ImportEntry`, `Export`, `PeInfo`); every prop that takes a
-  model takes either (`AnyLayoutModel` = `LayoutModel | LayoutModel2`). `tests/test_layout_plug.py` fails when a
-  mirror and its schema differ in the schema id, the region kinds, or any object's field names and required-ness.
-  Its props (`LayoutKey` also takes the model's `format`, to word the mapped segments), its exports (`LayoutMap`,
-  `LayoutKey`, `./model`, `./scale`, `./invisible`, `./inspector.css`) and its theming variables (`--lm-*`, `tools/format-inspector/README.md` →
+- The viewer (`viewer/`) reads `format-inspector/layout@1`, `@2` and `@3` through their TypeScript mirror
+  `viewer/model.ts`: the `@1` types (`LayoutModel`, `Region`, `RegionKind`, …) are unchanged, and beside them the `@2`
+  types (`LayoutModel2`, `Region2`, `RegionKind2`, `Import`, `ImportEntry`, `Export`, `PeInfo`) and the `@3` types
+  (`LayoutModel3`, `Region3`, `RegionKind3`, `Import3`, `ImportEntry3`, `Export3`, `MachoInfo`, `Slice3`) are each a
+  superset; every prop that takes a model takes any (`AnyLayoutModel` = `LayoutModel | LayoutModel2 | LayoutModel3`).
+  `tests/test_layout_plug.py` fails when a mirror and its schema differ in the schema id, the region kinds, or any
+  object's field names and required-ness. A universal file's members are shown one at a time: `./slices`
+  (`slicesOf`, `sliceLabels`, `firstSlice`, `inFile`: a member's model placed at its offset in the whole file).
+  Its props (`LayoutKey` also takes the model's `format`, to word the mapped segments and the padding), its exports
+  (`LayoutMap`, `LayoutKey`, `./model`, `./scale`, `./slices`, `./invisible`, `./inspector.css`) and its theming variables (`--lm-*`, `tools/format-inspector/README.md` →
   Theming contract) are part of the contract too. So are the kit's exports (`./viewer/kit`: `HexView`, `FileStrip`,
   `SearchBar`, `Pager` and the rest of `viewer/kit/index.ts`) and its variables: `--lm-chip-bg`, `--lm-range-pick`,
   `--lm-warn` and the `--lm-hx-*` set (hex byte classes `zero print ctrl ff high` and their `mm-` minimap shades,

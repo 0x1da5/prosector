@@ -1,7 +1,9 @@
-"""CLI: `python -m disassembler listing <path> [--tsv FILE] [--idx FILE] [--time-budget S]`.
+"""CLI: `python -m disassembler listing <path> [--slice N] [--tsv FILE] [--idx FILE] [--time-budget S]`.
 
-Prints the listing@1 (or, with --schema 2 or for a PE file, listing@2) model as JSON (sorted keys) on stdout; the instruction listing and its index go to the
-files named (they are not printed)."""
+Prints the listing@1 (or, with --schema 2 or for a PE file, listing@2; with --schema 3 or for a Mach-O file, listing@3)
+model as JSON (sorted keys) on stdout; the instruction listing and its index go to the files named (they are not
+printed). A universal file prints its container listing, or with --slice N member N's listing; --tsv and --idx need
+--slice there."""
 
 from __future__ import annotations
 
@@ -10,11 +12,11 @@ import json
 import os
 import sys
 
-from format_inspector import read_file, shown
+from format_inspector import layout, read_file, shown
 
 from ._meta import __version__
 from .listing import disassemble
-from .walk import Caps
+from .walk import DEFAULT_TIME_S, Caps
 
 
 def seconds(text: str) -> float:
@@ -45,13 +47,19 @@ def main(argv: list[str] | None = None) -> int:
     lp.add_argument(
         "--schema",
         type=int,
-        choices=(1, 2),
+        choices=(1, 2, 3),
         default=None,
-        help="listing schema version (default: 1 for an ELF file, 2 for a PE file)",
+        help="listing schema version (default: 1 for an ELF file, 2 for a PE file, 3 for a Mach-O file)",
     )
     lp.add_argument("--tsv", help="write the instruction listing here")
     lp.add_argument("--idx", help="write the listing index (JSON) here")
-    lp.add_argument("--time-budget", type=seconds, default=None, help="seconds the walk may take (above 0)")
+    lp.add_argument(
+        "--time-budget",
+        type=seconds,
+        default=DEFAULT_TIME_S,
+        help=f"seconds the walk may take (above 0; default {DEFAULT_TIME_S:g})",
+    )
+    lp.add_argument("--slice", type=int, default=None, help="a universal file: list member N only")
     args = ap.parse_args(argv)
     for out in (args.tsv, args.idx):
         if out and same_file(out, args.path):
@@ -62,7 +70,16 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as e:
         print(f"disassembler: cannot read {shown(args.path)}: {e.strerror or e}", file=sys.stderr)
         return 2
-    result = disassemble(data, caps=Caps(time_s=args.time_budget), schema=args.schema)
+    lm = layout(data, args.schema)
+    if lm.get("format") == "macho-fat" and args.slice is None and (args.tsv or args.idx):  # checked before the walk
+        print("disassembler: a universal file has one listing per member: --tsv and --idx need --slice N",
+              file=sys.stderr)  # fmt: skip
+        return 2
+    try:
+        result = disassemble(data, model=lm, caps=Caps(time_s=args.time_budget), slice=args.slice)
+    except ValueError as e:  # no member N, member N not read, or not a universal file
+        print(f"disassembler: {e}", file=sys.stderr)
+        return 2
     idx = json.dumps(result.index, sort_keys=True) + "\n"
     for path, body in ((args.tsv, result.tsv), (args.idx, idx.encode())):
         if path:

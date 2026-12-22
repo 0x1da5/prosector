@@ -1,5 +1,7 @@
-/** A layout@2 model's import and export tables in two tabs (the ARIA tab pattern: click, or the arrow keys, Home and
- * End), 200 rows a page. Every name from the file (DLL, entry, export, forwarder) is a text node, escaped. */
+/** A layout@2 or @3 model's import and export tables in two tabs (the ARIA tab pattern: click, or the arrow keys, Home
+ * and End), 200 rows a page. A PE file's by DLL and table; a Mach-O file's by library and how it is loaded (the load
+ * kind), its exports with no ordinal (`-`) and their offset from the header's address. Every name from the file
+ * (library, entry, export, forwarder) is a text node, escaped. */
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { InertText, Pager } from '../../kit'
 import type { AnyLayoutModel } from '../../model'
@@ -33,6 +35,8 @@ export function ImportsExports({ model }: ImportsExportsProps) {
   const refs = { imports: useRef<HTMLButtonElement>(null), exports: useRef<HTMLButtonElement>(null) }
   if (!tables) return null
   const dlls = tables.imports.length
+  const macho = model.format === 'macho'
+  const libs = macho ? (dlls === 1 ? 'library' : 'libraries') : `DLL${dlls === 1 ? '' : 's'}`
   const choose = (t: Tab, focus = false) => {
     setTab(t)
     if (focus) refs[t].current?.focus()
@@ -61,7 +65,7 @@ export function ImportsExports({ model }: ImportsExportsProps) {
   return (
     <div className="lm lm-view lm-ie" data-testid="imports-exports">
       <div role="tablist" aria-label="import and export tables" className="lm-ie-tabs" onKeyDown={onKey}>
-        {tabBtn('imports', `Imports (${fmtCount(imports.length)} from ${fmtCount(dlls)} DLL${dlls === 1 ? '' : 's'})`)}
+        {tabBtn('imports', `Imports (${fmtCount(imports.length)} from ${fmtCount(dlls)} ${libs})`)}
         {tabBtn('exports', `Exports (${fmtCount(exports.length)})`)}
       </div>
       <div role="tabpanel" id={`${uid}-imports-panel`} aria-labelledby={`${uid}-imports`} hidden={tab !== 'imports'}>
@@ -71,10 +75,10 @@ export function ImportsExports({ model }: ImportsExportsProps) {
             <table className="lm-tbl">
               <thead>
                 <tr>
-                  <th>DLL</th>
-                  <th>table</th>
-                  <th>name or ordinal</th>
-                  <th>hint</th>
+                  <th>{macho ? 'library' : 'DLL'}</th>
+                  <th>{macho ? 'load kind' : 'table'}</th>
+                  <th>{macho ? 'name' : 'name or ordinal'}</th>
+                  <th>{macho ? 'weak' : 'hint'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -84,8 +88,8 @@ export function ImportsExports({ model }: ImportsExportsProps) {
                       <InertText className="mono" text={r.dll} />
                     </td>
                     <td>{r.kind}</td>
-                    <td className="mono">{r.entry === null ? <span className="lm-muted">(no entries)</span> : r.entry.name !== null ? <InertText text={r.entry.name} /> : ordinalText(r.entry.ordinal)}</td>
-                    <td className="mono num">{r.entry?.hint ?? ''}</td>
+                    <td className="mono">{r.entry === null ? <span className="lm-muted">(no entries)</span> : r.entry.name !== null ? <InertText text={r.entry.name} /> : ordinalText(r.entry.ordinal, '-')}</td>
+                    <td className="mono num">{macho ? (r.entry?.weak ? 'weak' : '') : (r.entry?.hint ?? '')}</td>
                   </tr>
                 ))}
               </tbody>
@@ -104,17 +108,19 @@ export function ImportsExports({ model }: ImportsExportsProps) {
                 <tr>
                   <th>ordinal</th>
                   <th>name</th>
-                  <th>RVA</th>
-                  <th>forwarder</th>
+                  <th>{macho ? 'offset from header' : 'RVA'}</th>
+                  <th>{macho ? 're-export' : 'forwarder'}</th>
+                  {macho && <th>kind</th>}
                 </tr>
               </thead>
               <tbody>
                 {ep.page.map((x, i) => (
                   <tr key={ep.at + i} data-testid="exp-row">
-                    <td className="mono num">{ordinalText(x.ordinal)}</td>
+                    <td className="mono num">{ordinalText(x.ordinal, '-')}</td>
                     <td className="mono">{x.name !== null ? <InertText text={x.name} /> : <span className="lm-muted">(no name)</span>}</td>
                     <td className="mono num">{x.rva}</td>
                     <td className="mono">{x.forwarder !== null ? <InertText text={x.forwarder} /> : ''}</td>
+                    {macho && <td className="mono">{[x.kind ?? '', x.resolver ? `resolver ${x.resolver}` : ''].filter(Boolean).join(' · ')}</td>}
                   </tr>
                 ))}
               </tbody>

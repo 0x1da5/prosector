@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import heapq
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from . import _cs
 from .arch import Arch
 from .flow import ENDS, Kind, classify
 from .roots import Root
-from .space import Space
+from .space import Space, Span
 
 CHUNK_MIN = 64  # bytes handed to Capstone for a new path; doubled while the path runs on
 CHUNK_MAX = 4096
@@ -27,6 +28,7 @@ IT_BLOCK = 16  # bytes a Thumb IT instruction can govern (four 32-bit instructio
 assert CHUNK_MIN >= IT_BLOCK + 2
 
 FREE, START, INSIDE = 0, 1, 2
+DEFAULT_TIME_S = 20.0  # the budget the command lines, the page and the app give a walk; `Caps()` itself has none
 
 
 @dataclass(frozen=True)
@@ -42,17 +44,11 @@ class Caps:
     time_s: float | None = None
 
 
-@dataclass(slots=True)
-class Line:
-    vaddr: int
-    size: int
-    thumb: bool
-    text: str  # the listing line, newline included
-
-
 @dataclass
 class Result:
-    lines: dict[int, Line] = field(default_factory=dict[int, Line])
+    # by file offset, the listing line (newline included): its address and size are its second and third fields
+    lines: dict[int, str] = field(default_factory=dict[int, str])
+    thumb: set[int] = field(default_factory=set[int])  # the offsets of the lines decoded as Thumb
     starts: dict[int, tuple[str, int | None]] = field(default_factory=dict[int, tuple[str, int | None]])
     indirect: list[int] = field(default_factory=list[int])
     conflicts: set[int] = field(default_factory=set[int])
@@ -77,6 +73,7 @@ def run(data: bytes, arch: Arch, space: Space, roots: list[Root], caps: Caps) ->
         heapq.heappush(work, (r.vaddr, seq, r.thumb, r.kind, None))
         seq += 1
     count = 0
+    ahead: tuple[int, int, Span, Iterator[_cs.Insn]] | None = None  # where the last path ended, and what follows
 
     def push(vaddr: int, thumb: bool, kind: str, src: int) -> None:
         nonlocal seq
@@ -96,13 +93,24 @@ def run(data: bytes, arch: Arch, space: Space, roots: list[Root], caps: Caps) ->
         stop_after: int | None = None  # instructions left to decode before the path ends (a delay slot)
         chunk = CHUNK_MIN
         first = True
+        # A path that starts where the last one ended (same mode and address) reads on in the instructions already
+        # decoded past that end, instead of asking Capstone for the same bytes again. Not in Thumb: Capstone's IT
+        # state there depends on where a call started.
+        insns = None
+        if ahead is not None and ahead[0] == off and ahead[1] == vaddr and ahead[2] is span and not thumb:
+            insns = ahead[3]
+        ahead = None
+        start = end = off
         while stop_after != 0:
             limit = span.fstart + (span.vend - span.vstart)
             if off >= limit:
                 break
             got = False
-            start, end = off, min(off + chunk, limit)
-            for i in dec.run(data[start:end], vaddr):
+            reused = insns is not None
+            if insns is None:
+                start, end = off, min(off + chunk, limit)
+                insns = dec.run(data[start:end], vaddr)
+            for i in insns:
                 got = True
                 o, n = off, i.size
                 if thumb and i.id == _cs.ARM_INS_IT and start < o and o + n + IT_BLOCK > end and end < limit:
@@ -137,7 +145,9 @@ def run(data: bytes, arch: Arch, space: Space, roots: list[Root], caps: Caps) ->
                 res.listing_bytes += size_b
                 mark[o] = START
                 mark[o + 1 : o + n] = b"\x02" * (n - 1)
-                res.lines[o] = Line(i.address, n, thumb, text)
+                res.lines[o] = text
+                if thumb:
+                    res.thumb.add(o)
                 if first:
                     res.starts[o] = (kind, src)
                     first = False
@@ -150,12 +160,15 @@ def run(data: bytes, arch: Arch, space: Space, roots: list[Root], caps: Caps) ->
                 vaddr += n
                 if stop_after is not None:
                     stop_after -= 1
-                    if stop_after == 0:
-                        break
                 elif f.kind in ENDS:
                     stop_after = 1 if arch.delay_slot and not f.no_delay else 0
-                    if stop_after == 0:
-                        break
+                if stop_after == 0:
+                    if not thumb:
+                        ahead = (off, vaddr, span, insns)  # every instruction taken so far was used
+                    break
+            insns = None
+            if reused:
+                continue  # the decoded instructions ran out: decode afresh from here
             if not got:
                 break  # a byte that does not decode (or too few bytes left for one instruction)
             chunk = min(chunk * 2, CHUNK_MAX)

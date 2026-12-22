@@ -1,4 +1,5 @@
-"""Which Capstone decoder an ELF or PE machine maps to. Facts of the header only: machine, class, endianness, flags."""
+"""Which Capstone decoder an ELF, PE or Mach-O machine maps to. Facts of the header only: machine, class, endianness,
+flags."""
 
 from __future__ import annotations
 
@@ -23,6 +24,12 @@ IMAGE_FILE_MACHINE_ARM64 = 0xAA64
 IMAGE_FILE_MACHINE_ARMNT = 0x1C4  # "ARM Thumb-2 little endian"
 IMAGE_FILE_MACHINE_ARM64EC = 0xA641  # "interoperability between native ARM64 and emulated x64 code"
 IMAGE_FILE_MACHINE_ARM64X = 0xA64E  # "both native ARM64 and ARM64EC code to coexist in the same file"
+# [machine.h CPU_TYPE_X86, CPU_TYPE_X86_64, CPU_TYPE_ARM, CPU_TYPE_ARM64, CPU_TYPE_ARM64_32, CPU_TYPE_POWERPC,
+# CPU_TYPE_POWERPC64]
+CPU_TYPE_X86, CPU_TYPE_X86_64, CPU_TYPE_ARM = 7, 0x01000007, 12
+CPU_TYPE_ARM64, CPU_TYPE_ARM64_32 = 0x0100000C, 0x0200000C
+CPU_TYPE_POWERPC, CPU_TYPE_POWERPC64 = 18, 0x01000012
+NOT_WALKED = "32-bit ARM and PowerPC Mach-O files are not walked: "
 
 
 @dataclass(frozen=True)
@@ -79,3 +86,19 @@ def select_pe(machine: int) -> Arch | str:
     if machine == IMAGE_FILE_MACHINE_ARMNT and isinstance(arch, Arch):
         return replace(arch, mode="thumb little")  # "ARM Thumb-2 little endian": every root is Thumb (roots.find_pe)
     return arch
+
+
+def select_macho(cputype: int) -> Arch | str:
+    """The decoder for a Mach-O header's cputype [machine.h CPU_TYPE_*], or why there is none. The subtype does not
+    change the decoder: arm64e [machine.h CPU_SUBTYPE_ARM64E] is CPU_TYPE_ARM64 code."""
+    if cputype == CPU_TYPE_ARM:
+        # design Ruling 6: no header field says whether the code at a root is ARM or Thumb
+        return NOT_WALKED + "the headers give no rule for ARM or Thumb at a root"
+    if cputype in (CPU_TYPE_POWERPC, CPU_TYPE_POWERPC64):
+        return NOT_WALKED + "PowerPC files are read for their layout only"
+    # [machine.h CPU_ARCH_ABI64_32]: "ABI for 64-bit hardware with 32-bit types": the 64-bit ARM instruction set
+    elf = {CPU_TYPE_X86: (EM_386, 32), CPU_TYPE_X86_64: (EM_X86_64, 64), CPU_TYPE_ARM64: (EM_AARCH64, 64),
+           CPU_TYPE_ARM64_32: (EM_AARCH64, 64)}.get(cputype)  # fmt: skip
+    if elf is None:
+        return f"machine 0x{cputype:x} has no decoder"
+    return select(elf[0], elf[1], True, 0)
