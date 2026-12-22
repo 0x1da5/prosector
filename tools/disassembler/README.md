@@ -1,6 +1,6 @@
 # disassembler
 
-Decodes the instructions of an ELF file that a deterministic walk reaches, with
+Decodes the instructions of an ELF, PE or Mach-O file that a deterministic walk reaches, with
 [Capstone](https://www.capstone-engine.org/) (5.0.9). Bytes in, a versioned JSON model plus an instruction listing
 out. It uses `format_inspector` (the sibling tool) for the file's layout.
 
@@ -10,13 +10,15 @@ out. It uses `format_inspector` (the sibling tool) for the file's layout.
 ## Use
 
 ```
-python -m disassembler listing <path> [--tsv listing.tsv] [--idx listing.idx] [--time-budget S]
+python -m disassembler listing <path> [--slice N] [--tsv listing.tsv] [--idx listing.idx] [--time-budget S]
 ```
 
 prints the model as JSON (sorted keys, no indent) on stdout and writes the listing and its index to the files named. Exit 2, with a
 message on stderr, when the path cannot be read or is not a regular file (a directory, a FIFO, a device), or when an
 output file cannot be written or names the input file; file names in messages are escaped. `S` is a finite number of
-seconds above 0.
+seconds above 0 (default 20). A universal file prints its container listing; `--slice N` prints member N's listing
+instead (exit 2 when the file is not universal, has no member N, or member N is not read), and `--tsv` / `--idx` on a
+universal file need `--slice`.
 
 ```python
 from disassembler import Caps, disassemble
@@ -73,6 +75,38 @@ lists only part of the section headers (its `sections` limit), the same entry is
 it are not read for roots. A file whose every
 instruction is its own block (`eb 01 cc` repeated) gives a model of about 14 MB, with blocks and gaps each at their
 cap.
+
+## Mach-O and universal files (`disassembler/listing@3`, see `schema/listing-3.schema.json`)
+
+A Mach-O file's layout is `format-inspector/layout@3`, and its listing `listing@3` (`format` `macho`). The rules come
+from Apple's published headers, cited in the code as `[loader.h …]`.
+
+- **Architectures** (the header's cputype): x86, x86-64, ARM64 (arm64e and arm64_32 decode as ARM64). A 32-bit ARM
+  file is not walked (no header field says whether the code at a root is ARM or Thumb), nor a PowerPC file (read for
+  its layout only): `arch: null` and a `reason`.
+- **Executable bytes:** the file-backed part of every segment whose initprot has execute. A range an
+  `encrypted` region covers (an encryption_info command with a non-zero cryptid) is not walked: its executable bytes
+  are counted in `limits[]` as `{what: "encrypted", shown: 0, total: <bytes>}`, and roots pointing into it are counted
+  in `errors[]`.
+- **Walk roots** (`kind`): `entry` (the layout's `entry`: LC_MAIN, else LC_UNIXTHREAD's PC; `0x0` with no
+  `entry_region` is no entry); `thread` (LC_UNIXTHREAD's PC when LC_MAIN is the entry); `export` (regular exports and a
+  stub's resolver, the offset counted from `macho.header_addr`; not re-exports, `thread_local` or `absolute`, and not
+  offset 0, the header); `init` (the non-zero pointers of an S_MOD_INIT_FUNC_POINTERS section, of the file's width and
+  byte order, named `<section>[k]`, and LC_ROUTINES(_64)'s `init_address`); `symbol` (defined external N_SECT
+  symbols in a section of instructions); `section` (the start of every section with S_ATTR_PURE_INSTRUCTIONS or
+  S_ATTR_SOME_INSTRUCTIONS in an executable segment). A file with LC_DYLD_CHAINED_FIXUPS holds chained fixups in its
+  init-pointer slots, which are not decoded: no `init` roots from them, `limits[]` `{what: "init_pointers", shown: 0,
+  total: null}` and an error per section. An S_INIT_FUNC_OFFSETS section gives no roots (loader.h names no base for its
+  offsets) and an error says so.
+- **A universal file** (`format` `macho-fat`): the container listing has no roots, blocks or gaps of its own and a
+  `slices[]` list, `{index, listing, reason}`, one listing per member read (null with the layout's `reason` for a
+  member with no model). The members are walked one after the other and share one set of caps (instructions, blocks,
+  listing bytes, gaps, indirect offsets, conflicts, roots) and one deadline: each member gets what the earlier ones
+  left, and the container's `limits[]` and `errors[]` name the member where a shared cap ran out; the layout's
+  `slices` limit (16 members read) is kept. `disassemble(data)` also returns each member's whole result (model,
+  listing, index) in `members`, in `slices` order. `disassemble(data, slice=N)` (`--slice N`) walks member N alone,
+  as a separate file with the model of its bytes read alone, with offsets from its first byte; it raises `ValueError`
+  when there is no member N, member N is not read, or the file is not universal.
 
 **Determinism:** the same bytes, model, caps and tool version give the same model, listing and index, byte for byte.
 Only a time budget can cut a walk differently, and then `limits` says so. The budget covers the walk only: reading

@@ -223,7 +223,8 @@ def report(
     data: bytes, name: str, lines: int | None = None, time_s: float | None = DEFAULT_TIME_S, slice: int | None = None
 ) -> str:
     """The page for the file `data` (shown as `name`). Same bytes, name and caps: the same page. A universal file's
-    page holds the container's model, each member's model that fits and the listings that fit, in member order; with
+    page holds the container's model, the members' models that fit, in member order (a large one may be skipped), and
+    the listings that fit; with
     `slice` (the app's page of one member, Ruling Z), member `slice` alone is walked and comes first. ValueError when
     `slice` names no member of a universal file."""
     js, css = bundle()

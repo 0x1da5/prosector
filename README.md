@@ -152,13 +152,15 @@ A Mach-O file (macOS or iOS executable, dylib or bundle) is read into `layout@3`
 default for it is `@3` (`--schema 1` or `--schema 2` gives an empty model that says `@3` is needed). A universal
 file (several Mach-O files in one) has `format: "macho-fat"` and a `slices[]` list, each slice with its own layout;
 `--slice N` on `inspect` and `disasm` reads member N alone, and its model equals that of the same member as a
-separate file. The report page has a member switch above its tabs; a member's listing shows offsets in the whole
+separate file (the members in `slices[]` share one budget of table text, so a member there may list less). The report page has a member switch above its tabs; a member's listing shows offsets in the whole
 file. The rules follow Apple's published headers.
 
 Field by field: `tools/format-inspector/README.md` and `tools/disassembler/README.md`. What may change and how:
 `CONTRACT.md`.
 
-Architectures decoded: x86, x86-64, ARM (and Thumb), AArch64, MIPS32/64, PowerPC 32/64, SPARC. ELF, PE and Mach-O (x86, x86-64, ARM Thumb-2, ARM64).
+Architectures decoded: in an ELF file x86, x86-64, ARM (and Thumb), AArch64, MIPS32/64, PowerPC 32/64, SPARC; in a PE
+file x86, x86-64, ARM64 and ARM Thumb-2; in a Mach-O file x86, x86-64 and ARM64 (32-bit ARM and PowerPC Mach-O files
+are read for their layout, not walked).
 
 ## As a library
 

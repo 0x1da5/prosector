@@ -30,7 +30,11 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
   optional `weak` on an import entry, and any string as an import's `dll` (a Mach-O file also uses `(self)`,
   `(dynamic lookup)`, `(executable)`, `(flat)`); an export's `ordinal` may be null, with the optional `resolver` and
   `kind` (`regular`, `thread_local`, `absolute`); the optional objects `macho` and `slices` (a universal file's
-  members, each with its own `layout` model, which has no `slices`). A Mach-O model has no `page_size`.
+  members, each with its own `layout` model, which has no `slices`; those models share one table-text budget, while
+  a member read alone, `member(data, n)` or `--slice N`, has its own and equals the model of its bytes as a separate
+  file). A Mach-O model has no `page_size`. A Mach-O model's `entry` `0x0` with no `entry_region` (and no
+  LC_UNIXTHREAD state with a `pc`) means no entry was read: the file has no LC_MAIN or LC_UNIXTHREAD, or the one it
+  has gives no address (`errors[]` says why); the field keeps its `@1`/`@2` shape.
   A file starting with a universal magic is read as one only when its arch table fits in the file and one of the
   first 16 entries (the members read) holds a Mach-O header; otherwise it is not recognised, with the reason.
   A Mach-O re-export (its `forwarder` is `<ordinal>:<name>`) has `rva` `0x0`: loader.h gives it no offset, and `rva` is required. The
