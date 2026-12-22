@@ -20,7 +20,7 @@ from typing import Any
 
 from content_reader import hashes, strings
 from disassembler import DEFAULT_TIME_S, Caps, Listing, disassemble
-from format_inspector import layout, shown
+from format_inspector import layout, member, shown
 
 from . import __version__
 from .text import Facts, Line, disasm_events, disasm_facts, gap_text, label_text, layout_facts, member_at, notes
@@ -229,7 +229,7 @@ def report(
     `slice` names no member of a universal file."""
     js, css = bundle()
     model = layout(data, 3)  # the page's own UI reads the third schema for every file
-    items: list[dict[str, Any]] = (model.get("slices") or []) if model.get("format") == "macho-fat" else []
+    items: list[dict[str, Any]] = list(model.get("slices") or []) if model.get("format") == "macho-fat" else []
     if slice is not None and not 0 <= slice < len(items):
         raise ValueError(f"slice {slice}: the file has no member {slice}")
     if slice is None:
@@ -237,6 +237,9 @@ def report(
         walked: list[Listing | None] = list(walk.members)
     else:
         read = items[slice].get("layout") is not None  # a member not read: its page says so, nothing walked
+        if read:  # its facts and model are the member read alone, the model its listing is walked from
+            items[slice] = {**items[slice], "layout": member(data, slice, model)}
+            model = {**model, "slices": items}
         walk, one = None, disassemble(data, model, Caps(time_s=time_s), slice=slice) if read else None
         walked = [one if i == slice else None for i in range(len(items))]
     digests, found = hashes(data), strings(data, time_s)

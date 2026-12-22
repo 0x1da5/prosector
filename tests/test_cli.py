@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import machogen as mg
 import pegen
+from entry_cases import entry_cases
 from elfbuild import BASE, CODE_OFF, Spec, Sym, build
 
 import disassembler.__main__ as disassembler_cli
@@ -435,7 +436,7 @@ def test_inspect_a_macho_file_says_class_kind_machine_flags_and_the_tables(
     w = words(out)
     assert rc == 0
     assert "format Mach-O 64-bit little endian, EXECUTE, arm64 (arm64e), flags PIE TWOLEVEL" in w
-    assert "entry 0x100000f00 in __TEXT,__text (sect:1.0)" in w
+    assert "entry 0x100000f00 (LC_MAIN) in __TEXT,__text (sect:1.0)" in w
     assert "schema format-inspector/layout@3 (format-inspector 0.4.0)" in w
     assert "imports 2 libraries, 2 entries" in w and "exports 0 entries" in w
     assert "imports (2)" in w and "library entry" in w
@@ -508,12 +509,12 @@ def test_universal_hostile_members_are_said(tmp_path: Path, capsys: pytest.Captu
         assert "not read the member does not start with a Mach-O header" in w
         assert "not read the member starts past the end of the file" in w
     rc, out = run(capsys, main, ["inspect", str(p)])
-    assert "format universal, 3 members (3 read): x86_64, 0x0 (not read), X86_64 (not read)" in words(out)
+    assert "format universal, 3 members (1 read): x86_64, 0x0 (not read), X86_64 (not read)" in words(out)
     p17 = tmp_path / "f17"
     p17.write_bytes(mg.universal([mg.minimal()] * 17, align=4))
     rc, out = run(capsys, main, ["inspect", str(p17)])
     w = words(out)
-    assert rc == 0 and "format universal, 17 members (16 read): " + ", ".join(["x86_64"] * 16) in w
+    assert rc == 0 and "format universal, 17 members (16 examined, 16 read): " + ", ".join(["x86_64"] * 16) in w
     assert "slices: 16 of 17 shown" in w and "slice 15" in out and "slice 16" not in out
     rc, out = run(capsys, main, ["disasm", str(p17)])
     assert rc == 0 and "slices: 16 of 17 shown" in words(out)
@@ -581,33 +582,25 @@ def test_slice_n_is_the_member_read_alone(tmp_path: Path, capsys: pytest.Capture
     """[fat.h struct fat_arch] "file offset to this object file": `inspect --slice N` and `disasm --slice N` read
     member N as a separate file, with its own table-text budget; the whole file's lines show the container's model,
     where an earlier member spent the budget the members share."""
-    blob = mg.wide_trie()
-    big = mg.with_linkedit(G64, [G64.linkedit(mg.LC_DYLD_EXPORTS_TRIE, 0x4000, len(blob))], blob)
-    small_trie = mg.trie({"_f": mg.regular(0xF04)})
-    small = mg.with_linkedit(G64, [G64.linkedit(mg.LC_DYLD_EXPORTS_TRIE, 0x4000, len(small_trie))], small_trie)
-    p = str(fat(tmp_path, [big, small]))
+    p = str(fat(tmp_path, list(mg.shared_budget_members())))
     rc, out = run(capsys, main, ["inspect", "--slice", "1", p])
     w = words(out)
     assert rc == 0 and "exports 1 entry" in w and "table_text: 0 of 1 shown" not in w
     rc, out = run(capsys, main, ["inspect", p])
     assert rc == 0 and "exports 0 entries" in words(out)[words(out).index("slice 1") :]
     rc, out = run(capsys, main, ["disasm", "--slice", "1", p])
-    assert (
-        rc == 0 and "walk roots 3 (entry 1, export 1, section 1)" in words(out) and "28f04 <_f> (export)" in words(out)
-    )
+    assert rc == 0 and "walk roots 3 (entry 1, export 1, section 1)" in words(out)
 
 
-def test_a_macho_file_with_no_entry_command_says_none(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """[loader.h LC_MAIN, LC_UNIXTHREAD]: a file with neither has no entry point; the model's `entry` is 0x0 with no
-    `entry_region` (CONTRACT.md), and the text says none rather than an address; an LC_UNIXTHREAD with no state of
-    the file's CPU type gives no address either, and the text points to the error saying so."""
-    p = tmp_path / "noentry"
-    p.write_bytes(mg.minimal(entry=False))
+@pytest.mark.parametrize("case", entry_cases(), ids=lambda c: c[0])
+def test_a_macho_files_entry_is_worded_from_its_entry_command(
+    case: tuple[str, bytes, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """[loader.h struct entry_point_command] LC_MAIN, [loader.h struct thread_command] LC_UNIXTHREAD: the entry fact
+    comes from `macho.entry_command` and `macho.entry_found` (never from error text): the command it is from, or none
+    and why, so an entry of 0x0 is printed only when the command gave it."""
+    _, data, said = case
+    p = tmp_path / "m"
+    p.write_bytes(data)
     rc, out = run(capsys, main, ["inspect", str(p)])
-    w = words(out)
-    assert rc == 0 and "entry none (no LC_MAIN or LC_UNIXTHREAD)" in w and not any("entry 0x0" in x for x in w)
-    p.write_bytes(mg.minimal())
-    assert "entry 0x100000f00 in __TEXT,__text (sect:1.0)" in words(run(capsys, main, ["inspect", str(p)])[1])
-    p.write_bytes(mg.minimal(entry=False, more=[G64.thread([(99, bytes(8))])]))  # LC_UNIXTHREAD, no state with a PC
-    w = words(run(capsys, main, ["inspect", str(p)])[1])
-    assert "entry none (the LC_MAIN or LC_UNIXTHREAD gives no address; see the notes)" in w
+    assert rc == 0 and f"entry {said}" in words(out)

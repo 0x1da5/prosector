@@ -42,14 +42,18 @@ def slice_labels(model: Model) -> list[str]:
 def _format(model: Model) -> str:
     """The format line: class, byte order, file type and machine (a PE's subsystem, a Mach-O file's header flags)."""
     fmt = model["format"]
-    if fmt == "macho-fat":  # every member the table lists, how many were read, and those with no model marked
+    if fmt == "macho-fat":  # every member the table lists, how many have a model, those with none marked
         slices: list[dict[str, Any]] = model.get("slices") or []
         limits: list[dict[str, Any]] = model.get("limits") or []
-        total = next((x["total"] for x in limits if x.get("what") == "slices"), len(slices))
+        total = next((x["total"] for x in limits if x.get("what") == "slices"), None)
+        read = sum(x.get("layout") is not None for x in slices)
+        seen = f"{_n(len(slices))} examined, " if total is not None else ""
+        total = len(slices) if total is None else total
         labels = [
-            lab + (" (not read)" if x.get("layout") is None else "") for lab, x in zip(slice_labels(model), slices)
+            lab + ("" if x.get("layout") is not None else " (not read)") for lab, x in zip(slice_labels(model), slices)
         ]
-        return f"universal, {_n(total)} {'member' if total == 1 else 'members'} ({_n(len(slices))} read): {', '.join(labels)}"
+        noun = "member" if total == 1 else "members"
+        return f"universal, {_n(total)} {noun} ({seen}{_n(read)} read): {', '.join(labels)}"
     head = f"{_dash(model.get('endian'))} endian, "
     if fmt == "macho":
         mo: dict[str, Any] = model.get("macho") or {}
@@ -65,19 +69,18 @@ def _format(model: Model) -> str:
     return f"{_dash(model.get('class'))} {head}{kind}, {machine} ({_dash(model.get('machine'))}){sub}"
 
 
-def _no_entry(model: Model) -> str | None:
-    """A Mach-O model's `entry` 0x0 with no `entry_region` and no LC_UNIXTHREAD PC is no entry read (CONTRACT.md):
-    the file has no LC_MAIN or LC_UNIXTHREAD, or the one it has gives no address (its error says why). None else."""
-    if model.get("format") != "macho" or model.get("entry") != "0x0" or model.get("entry_region"):
-        return None
+def _entry_fact(model: Model, where: str) -> str:
+    """The entry fact. A Mach-O model says where its entry comes from (`macho.entry_command`, `macho.entry_found`,
+    CONTRACT.md): the command with the address, else none and why; worded from those fields only."""
     mo: dict[str, Any] = model.get("macho") or {}
-    states: list[dict[str, Any]] = mo.get("thread_states") or []
-    if any(t.get("cmd") == "LC_UNIXTHREAD" and t.get("pc") is not None for t in states):
-        return None  # a PC of 0 is an entry of 0
-    errors: list[str] = model.get("errors") or []
-    if any(str(e).startswith(("LC_MAIN", "LC_UNIXTHREAD")) for e in errors):
-        return "none (the LC_MAIN or LC_UNIXTHREAD gives no address; see the notes)"
-    return "none (no LC_MAIN or LC_UNIXTHREAD)"
+    if model.get("format") != "macho" or "entry_command" not in mo:
+        return f"{_dash(model.get('entry'))}{where}"
+    cmd = mo["entry_command"]
+    if cmd is None:
+        return "none (no LC_MAIN or LC_UNIXTHREAD read)"
+    if not mo.get("entry_found"):
+        return f"none (the {shown(str(cmd))} gives no address; see the notes)"
+    return f"{_dash(model.get('entry'))} ({shown(str(cmd))}){where}"
 
 
 def layout_facts(model: Model) -> Facts:
@@ -93,7 +96,7 @@ def layout_facts(model: Model) -> Facts:
             regions: list[dict[str, Any]] = model.get("regions") or []
             names = {str(r["id"]): str(r["name"]) for r in regions}
             where = f" in {shown(names.get(rid) or '?')} ({shown(rid)})" if rid else ""
-            out.append(("entry", _no_entry(model) or f"{_dash(model.get('entry'))}{where}"))
+            out.append(("entry", _entry_fact(model, where)))
         if model["format"] in ("pe", "macho"):
             dlls: list[dict[str, Any]] = model.get("imports") or []
             entries = sum(len(d.get("entries") or []) for d in dlls)

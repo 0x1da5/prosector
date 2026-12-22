@@ -13,9 +13,11 @@ from pathlib import Path
 import pytest
 import machogen as mg
 import pegen
+from entry_cases import entry_cases
 from elfbuild import BASE, CODE_OFF, Spec, Sym, build
 
 import prosector.report as rep
+from format_inspector import layout
 from prosector.__main__ import main
 
 CODE = b"\xe8\x02\x00\x00\x00\xc3\xcc\x90\xc3"
@@ -322,11 +324,29 @@ def test_a_universal_page_holds_the_container_and_each_member() -> None:
 
 
 @pytest.mark.usefixtures("stub_bundle")
-def test_a_macho_page_with_no_entry_command_says_none() -> None:
-    """[loader.h LC_MAIN, LC_UNIXTHREAD]: neither present: the page's facts say the entry is none, not 0x0."""
-    p = rep.report(mg.minimal(entry=False), "noentry")
-    assert "<dt>entry</dt><dd>none (no LC_MAIN or LC_UNIXTHREAD)</dd>" in p
-    assert "<dt>entry</dt><dd>0x100000f00 in __TEXT,__text (sect:1.0)</dd>" in rep.report(mg.minimal(), "m")
+@pytest.mark.parametrize("case", entry_cases(), ids=lambda c: c[0])
+def test_a_macho_pages_entry_is_worded_from_its_entry_command(case: tuple[str, bytes, str]) -> None:
+    """[loader.h struct entry_point_command] LC_MAIN, [loader.h struct thread_command] LC_UNIXTHREAD: the page's entry
+    fact is the text's, from `macho.entry_command` and `macho.entry_found` only."""
+    _, data, said = case
+    assert f"<dt>entry</dt><dd>{html.escape(said)}</dd>" in rep.report(data, "m")
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_the_apps_page_of_one_member_holds_the_member_read_alone() -> None:
+    """[fat.h struct fat_arch] "file offset to this object file": the app's page of member N gives member N's facts
+    and model as read alone (its own table-text budget), the model its listing is walked from; the whole file's page
+    keeps the container's models, which share one budget."""
+    big, small = mg.shared_budget_members()
+    data = mg.universal([big, small])
+    whole = rep.report(data, "fat")
+    assert _json_el(whole, "layout")["slices"][1]["layout"]["exports"] == []
+    p = rep.report(data, "fat", slice=1)
+    assert _json_el(p, "layout")["slices"][1]["layout"] == layout(small)
+    body = html.unescape(p.split('<section id="r-body"')[1].split('<div class="r-views"')[0])
+    assert "<dt>exports</dt><dd>1 entry</dd>" in body.split('<div data-slice="1">')[1]
+    walk1 = dict(_blocks(p.split('id="r-view-disassembly"')[1], "r-walk"))["1"]
+    assert "walk roots</dt><dd>3 (entry 1, export 1, section 1)" in walk1
 
 
 @pytest.mark.usefixtures("stub_bundle")
