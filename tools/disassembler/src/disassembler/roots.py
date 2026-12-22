@@ -2,7 +2,9 @@
 sections. PE (`find_pe`): the entry point, exports, TLS callbacks, `.pdata` begin addresses and executable sections, as
 Microsoft's "PE Format" states them (https://learn.microsoft.com/en-us/windows/win32/debug/pe-format, cited as
 [PE §<section heading>]) and, for ARM64 / ARMNT `.pdata`, its "ARM64 exception handling" and "ARM exception handling"
-pages (https://learn.microsoft.com/en-us/cpp/build/arm64-exception-handling, .../arm-exception-handling).
+pages (https://learn.microsoft.com/en-us/cpp/build/arm64-exception-handling, .../arm-exception-handling). Mach-O
+(`find_macho`): the entry, the LC_UNIXTHREAD PC beside LC_MAIN, exports, init pointers and routines, defined external
+symbols and instruction sections, as Apple's headers state them (cited [loader.h …], [nlist.h …]).
 
 Read from the file bytes through the format-inspector layout model's regions (ELF sections: type, link, entsize, file
 range, address; PE: data directories, read through the model's mappings). Pure byte reading with `struct`; every
@@ -15,6 +17,8 @@ import struct
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, cast
+
+from format_inspector import macho
 
 from ._model import hexint
 from .space import Image
@@ -29,7 +33,7 @@ ARRAYS = {"PREINIT_ARRAY": ("preinit", ".preinit_array"), "INIT_ARRAY": ("init",
 @dataclass(frozen=True, order=True)
 class Root:
     vaddr: int
-    kind: str  # entry | symbol | init | fini | preinit | section
+    kind: str  # entry | symbol | init | fini | preinit | section | export | tls | exception | thread
     name: str | None = None
     thumb: bool = False  # ARM: the address had bit 0 set (Thumb code)
 
@@ -44,6 +48,7 @@ class Found:
     slots_total: int = 0
     slots_counted: bool = True  # False: reading stopped at the slot cap before the array ended (PE TLS callbacks)
     roots_total: int | None = 0  # roots found; None: reading stopped at the cap, the total was not counted
+    limits: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])  # other tables not read
 
 
 def _sections(model: dict[str, Any]) -> list[dict[str, Any]]:
@@ -326,3 +331,151 @@ def find_pe(data: bytes, model: dict[str, Any], *, arm: bool, max_symbols: int, 
             if not add(a, "section", name if isinstance(name, str) else rid):
                 break
     return _finish(out, arm)
+
+
+# [loader.h S_ATTR_PURE_INSTRUCTIONS, S_ATTR_SOME_INSTRUCTIONS]: "section contains only true machine instructions" /
+# "section contains some machine instructions"
+CODE_ATTRS = ("S_ATTR_PURE_INSTRUCTIONS", "S_ATTR_SOME_INSTRUCTIONS")
+# [nlist.h N_STAB, N_TYPE, N_SECT, N_EXT]
+N_STAB, N_TYPE, N_SECT, N_EXT = 0xE0, 0x0E, 0x0E, 0x01
+
+
+def _code_section(r: dict[str, Any]) -> bool:
+    """A section holding instructions in an executable segment (a section's perms are its segment's initprot)."""
+    attrs = r.get("attrs")
+    names = cast("dict[str, Any]", attrs).get("attributes") if isinstance(attrs, dict) else None
+    named = cast("list[Any]", names) if isinstance(names, list) else []
+    return any(a in CODE_ATTRS for a in named) and str(r.get("perms") or "").endswith("X")
+
+
+def find_macho(data: bytes, model: dict[str, Any], *, max_symbols: int, max_roots: int) -> Found:
+    """Every root a thin Mach-O file's load commands and tables name, at most `max_roots` (then `roots_total` is
+    None). `data` is the file (a universal file's member: its own bytes)."""
+    out = Found()
+    add = _adder(out, False, max_roots)
+    h = macho.parse(data)
+    if isinstance(h, str):
+        out.errors.append(h)
+        return out
+    secs = _sections(model)
+    by_id = {s.get("id"): s for s in secs}
+
+    # [loader.h struct entry_point_command] LC_MAIN, else [loader.h LC_UNIXTHREAD] the PC: the model's entry (0 with no
+    # entry_region is no entry: the layout found none)
+    entry = hexint(model.get("entry"))
+    stop = False
+    if entry is not None and (entry != 0 or model.get("entry_region") is not None):
+        stop = not add(entry, "entry", None)
+    # [loader.h LC_UNIXTHREAD] beside [loader.h LC_MAIN]: LC_MAIN is the entry, the thread's PC a root of its own
+    pc = next((t.pc for t in h.threads if t.cmd == macho.LC_UNIXTHREAD and t.pc is not None), None)
+    if h.main is not None and pc is not None and not stop:
+        stop = not add(pc, "thread", None)
+
+    # exports [loader.h dyld_info_command export_off / LC_DYLD_EXPORTS_TRIE]: an offset from the Mach-O header; a
+    # re-export names a symbol in another file, thread_local and absolute exports are not code; a stub's resolver is
+    # code too. Offset 0 is the header itself, as ELF's symbol value 0: not a root.
+    mh = model.get("macho")
+    base = hexint(cast("dict[str, Any]", mh).get("header_addr")) if isinstance(mh, dict) else None
+    exports = model.get("exports")
+    items = cast("list[Any]", exports) if isinstance(exports, list) and not stop else []
+    if items and base is None:
+        out.errors.append("exports: the file has no header address to count export offsets from; not roots")
+        items = []
+    for e in items:
+        d = cast("dict[str, Any]", e) if isinstance(e, dict) else {}
+        if d.get("forwarder") is not None or d.get("kind", "regular") != "regular":
+            continue
+        name = d.get("name")
+        label = name[:MAX_NAME] if isinstance(name, str) and name else None
+        for off in (hexint(d.get("rva")), hexint(d.get("resolver"))):
+            if off is not None and off > 0 and base is not None and not add(base + off, "export", label):
+                stop = True
+                break
+        if stop:
+            break
+
+    # [loader.h S_MOD_INIT_FUNC_POINTERS]: "section with only function pointers for initialization", pointers of the
+    # file's width; with [loader.h LC_DYLD_CHAINED_FIXUPS] the slots hold chained fixups, which are not decoded.
+    # [loader.h S_INIT_FUNC_OFFSETS]: "32-bit offsets to initializers", from no base loader.h states (design Ruling 10)
+    chained = any(x.cmd == macho.LC_DYLD_CHAINED_FIXUPS for x in h.linkedit)
+    word = h.bits // 8
+    image = Image(model)
+    for s in secs if not stop else []:
+        sid, t = s.get("id"), _type(s)
+        if t == "S_INIT_FUNC_OFFSETS":
+            out.errors.append(f"{sid}: S_INIT_FUNC_OFFSETS: loader.h gives no base for these offsets; not roots")
+            continue
+        if t != "S_MOD_INIT_FUNC_POINTERS":
+            continue
+        if chained:
+            if not any(x["what"] == "init_pointers" for x in out.limits):
+                out.limits.append({"what": "init_pointers", "shown": 0, "total": None})
+            out.errors.append(f"{sid}: the file has LC_DYLD_CHAINED_FIXUPS: pointers are chained fixups, not decoded")
+            continue
+        at, m = _addr(s), s.get("mem")
+        size = (hexint(cast("dict[str, Any]", m).get("size")) or 0) if isinstance(m, dict) else 0
+        if at is None or size <= 0:
+            continue
+        slots = size // word
+        take = max(0, min(slots, 4 * max_roots - out.slots_read))
+        b = image.read(data, at, take * word)
+        got = len(b) // word
+        if got < take:
+            out.errors.append(f"{sid}: {got} of {slots} init pointers have bytes in the image")
+        out.slots_total += slots
+        out.slots_read += take
+        label = s.get("name") if isinstance(s.get("name"), str) else sid
+        for k in range(got):
+            v = int.from_bytes(b[k * word : (k + 1) * word], "little" if h.little else "big")
+            if v and not add(v, "init", f"{label}[{k}]"):
+                stop = True
+                break
+        if stop:
+            break
+
+    # [loader.h struct routines_command(_64)]: init_address, "address of initialization routine"
+    for v in h.routines if not stop else ():
+        if not add(v, "init", "init_address"):
+            stop = True
+            break
+
+    # [nlist.h struct nlist(_64)]: defined (N_SECT) external (N_EXT) symbols, not debugging entries (N_STAB), in a
+    # section of instructions; n_sect is "an ordinal of the section ... numbered from 1 ... in order they appear in
+    # the load commands" (numbering stops at a segment whose sections were not all read)
+    ordinal: dict[int, str] = {}
+    for g in h.segments:
+        for x in g.sections:
+            ordinal[len(ordinal) + 1] = f"sect:{g.index}.{x.index}"
+        if len(g.sections) < g.nsects:
+            break
+    st = h.symtab
+    if st is not None and not stop:
+        nl = 16 if h.bits == 64 else 12
+        fmt = h.endian + ("IBBHQ" if h.bits == 64 else "IBBHI")
+        fits = max(0, (len(data) - st.symoff) // nl)
+        if st.nsyms > fits:
+            out.errors.append("LC_SYMTAB: the symbol table is cut off by the end of the file")
+        n = min(st.nsyms, fits, max_symbols)
+        out.symbols_total += st.nsyms
+        out.symbols_read += n
+        for k in range(n):
+            strx, typ, sect, _desc, value = struct.unpack_from(fmt, data, st.symoff + k * nl)
+            if typ & N_STAB or typ & N_TYPE != N_SECT or not typ & N_EXT:
+                continue
+            r = by_id.get(ordinal.get(sect))
+            if r is None or not _code_section(r):
+                continue
+            if not add(value, "symbol", _name(data, (st.stroff, st.strsize), strx)):
+                stop = True
+                break
+
+    # [loader.h struct section(_64)]: sections of instructions in an executable segment
+    for s in secs if not stop else []:
+        a, m = _addr(s), s.get("mem")
+        size = hexint(cast("dict[str, Any]", m).get("size")) if isinstance(m, dict) else None
+        name = s.get("name")
+        if not (_code_section(s) and a is not None and size):
+            continue
+        if not add(a, "section", name if isinstance(name, str) else None):
+            break
+    return _finish(out, False)
