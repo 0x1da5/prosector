@@ -1,6 +1,6 @@
 """The layout plug has two halves in this folder: the JSON schemas (tools/format-inspector/schema) and their TypeScript
 mirror (viewer/model.ts). This test fails when they disagree on the schema id, the region kinds, or the field names
-and required-ness (not types) of any object type (CONTRACT.md), for `layout@1` and `layout@2` each. A host that pins a
+and required-ness (not types) of any object type (CONTRACT.md), for `layout@1`, `layout@2` and `layout@3` each. A host that pins a
 release can run it against that release."""
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ class Plug:
     version: int
     pairs: dict[str | None, str]
     kinds: str  # the TS type listing the region kinds
+    entry: str | None = None  # the TS type of an import entry (an inline object in the schema)
 
     @property
     def schema(self) -> dict[str, Any]:
@@ -37,6 +38,22 @@ PLUGS = [
         2,
         {None: "LayoutModel2", "region": "Region2", "import": "Import", "export": "Export", "pe": "PeInfo", **_BOTH},
         "RegionKind2",
+        "ImportEntry",
+    ),  # fmt: skip
+    Plug(
+        3,
+        {
+            None: "LayoutModel3",
+            "region": "Region3",
+            "import": "Import3",
+            "export": "Export3",
+            "pe": "PeInfo",
+            "macho": "MachoInfo",
+            "slice": "Slice3",
+            **_BOTH,
+        },
+        "RegionKind3",
+        "ImportEntry3",
     ),  # fmt: skip
 ]
 each = pytest.mark.parametrize("plug", PLUGS, ids=lambda p: f"layout@{p.version}")
@@ -87,10 +104,10 @@ def schema_fields(schema: dict[str, Any], key: str | None) -> tuple[set[str], se
 
 @each
 def test_schema_id_matches_ts_header_and_python(plug: Plug) -> None:
-    from format_inspector import SCHEMA, SCHEMA_2
+    from format_inspector import SCHEMA, SCHEMA_2, SCHEMA_3
 
     schema = plug.schema
-    want = {1: SCHEMA, 2: SCHEMA_2}[plug.version]
+    want = {1: SCHEMA, 2: SCHEMA_2, 3: SCHEMA_3}[plug.version]
     assert schema["$id"] == schema["properties"]["schema"]["const"] == want
     assert f"`{want}`" in MODEL_TS.read_text()
 
@@ -110,10 +127,12 @@ def test_ts_mirror_fields_match_schema(plug: Plug) -> None:
             assert {f for f, req in ts.items() if req} == required, f"{ts_name}: required fields differ"
 
 
-def test_ts_import_entry_matches_schema() -> None:
-    """layout@2's import entries are an inline object in the schema, `ImportEntry` in TS."""
-    node = PLUGS[1].schema["$defs"]["import"]["properties"]["entries"]["items"]
-    ts = ts_fields("ImportEntry")
+@pytest.mark.parametrize("plug", [p for p in PLUGS if p.entry], ids=lambda p: f"layout@{p.version}")
+def test_ts_import_entry_matches_schema(plug: Plug) -> None:
+    """The import entries (layout@2 on) are an inline object in the schema, `ImportEntry` / `ImportEntry3` in TS."""
+    assert plug.entry
+    node = plug.schema["$defs"]["import"]["properties"]["entries"]["items"]
+    ts = ts_fields(plug.entry)
     assert set(ts) == set(node["properties"])
     assert {f for f, req in ts.items() if req} == set(node["required"])
 

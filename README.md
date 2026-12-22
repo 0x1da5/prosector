@@ -20,7 +20,7 @@ C program ([`site/demo.c`](site/demo.c)).
 | disassembler | `tools/disassembler/` | the code a deterministic walk reaches ([Capstone](https://www.capstone-engine.org/) 5.0.9), and the executable bytes it never reached, in an ELF or PE file; schemas `disassembler/listing@1` (ELF) and `@2` (ELF and PE) |
 | content-reader | `tools/content-reader/` | the digests (MD5, SHA-1, SHA-256) and the printable ASCII and UTF-16LE strings; schemas `content-reader/hashes@1`, `content-reader/strings@1`. Standard library only |
 | the command | `src/prosector/` | `prosector inspect`, `disasm`, `report` over both tools; `app` and `desktop-install`, a window and a menu icon for `report` |
-| viewer | `viewer/` | the layout map, a React component for `format-inspector/layout@1` and `@2` |
+| viewer | `viewer/` | the layout map, a React component for `format-inspector/layout@1`, `@2` and `@3` (a universal file: one member at a time) |
 | report page | `report/` | the script `prosector report` inlines: the viewer's views mounted on the page's data |
 
 ## Install

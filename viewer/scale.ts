@@ -114,7 +114,8 @@ function rawRegionName(r: AnyRegion, short: boolean): string {
     case 'shdr_table':
       return short ? 'SHDRs' : 'section headers'
     case 'segment': {
-      // an ELF segment by its type and perms ("LOAD R-X"); a PE section by its name alone (its perms are shown beside)
+      // an ELF segment by its type and perms ("LOAD R-X"); a PE section or a Mach-O segment by its name alone (its perms
+      // are shown beside)
       if (typeof r.attrs.type !== 'string') return r.name || 'segment'
       const type = r.attrs.type
       if (short && type === 'LOAD') return r.perms ?? 'LOAD'
@@ -159,9 +160,9 @@ export function fileExtent(r: AnyRegion): [bigint, bigint] | null {
 type Interval = [bigint, bigint]
 
 /** Whether a region is a segment the loader maps: an ELF LOAD; in a PE every segment (the headers and each section,
- * the units the loader maps). */
+ * the units the loader maps); in a Mach-O file every segment (each `LC_SEGMENT`, `__PAGEZERO` included). */
 export const isLoadSegment = (r: AnyRegion, format: string | null | undefined): boolean =>
-  r.kind === 'segment' && (format === 'pe' || r.attrs.type === 'LOAD')
+  r.kind === 'segment' && (format === 'pe' || format === 'macho' || r.attrs.type === 'LOAD')
 
 const isMinor = (r: AnyRegion, format: string | null | undefined): boolean =>
   r.kind === 'segment' ? !isLoadSegment(r, format) : r.kind === 'page_slack' || r.kind === 'zero_fill'

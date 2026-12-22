@@ -38,13 +38,16 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
 - The JSON is the tool's own: `prosector … --json` hands over to the tool's CLI, so both print the same bytes.
 - The same bytes, caps and tool version give the same output, byte for byte (only a time budget can cut a walk
   differently, and then `limits` says so).
-- The viewer (`viewer/`) reads `format-inspector/layout@1` and `@2` through their TypeScript mirror `viewer/model.ts`:
-  the `@1` types (`LayoutModel`, `Region`, `RegionKind`, …) are unchanged, and beside them the `@2` types are a superset
-  (`LayoutModel2`, `Region2`, `RegionKind2`, `Import`, `ImportEntry`, `Export`, `PeInfo`); every prop that takes a
-  model takes either (`AnyLayoutModel` = `LayoutModel | LayoutModel2`). `tests/test_layout_plug.py` fails when a
-  mirror and its schema differ in the schema id, the region kinds, or any object's field names and required-ness.
-  Its props (`LayoutKey` also takes the model's `format`, to word the mapped segments), its exports (`LayoutMap`,
-  `LayoutKey`, `./model`, `./scale`, `./invisible`, `./inspector.css`) and its theming variables (`--lm-*`, `tools/format-inspector/README.md` →
+- The viewer (`viewer/`) reads `format-inspector/layout@1`, `@2` and `@3` through their TypeScript mirror
+  `viewer/model.ts`: the `@1` types (`LayoutModel`, `Region`, `RegionKind`, …) are unchanged, and beside them the `@2`
+  types (`LayoutModel2`, `Region2`, `RegionKind2`, `Import`, `ImportEntry`, `Export`, `PeInfo`) and the `@3` types
+  (`LayoutModel3`, `Region3`, `RegionKind3`, `Import3`, `ImportEntry3`, `Export3`, `MachoInfo`, `Slice3`) are each a
+  superset; every prop that takes a model takes any (`AnyLayoutModel` = `LayoutModel | LayoutModel2 | LayoutModel3`).
+  `tests/test_layout_plug.py` fails when a mirror and its schema differ in the schema id, the region kinds, or any
+  object's field names and required-ness. A universal file's members are shown one at a time: `./slices`
+  (`slicesOf`, `sliceLabels`, `firstSlice`, `inFile`: a member's model placed at its offset in the whole file).
+  Its props (`LayoutKey` also takes the model's `format`, to word the mapped segments and the padding), its exports
+  (`LayoutMap`, `LayoutKey`, `./model`, `./scale`, `./slices`, `./invisible`, `./inspector.css`) and its theming variables (`--lm-*`, `tools/format-inspector/README.md` →
   Theming contract) are part of the contract too. So are the kit's exports (`./viewer/kit`: `HexView`, `FileStrip`,
   `SearchBar`, `Pager` and the rest of `viewer/kit/index.ts`) and its variables: `--lm-chip-bg`, `--lm-range-pick`,
   `--lm-warn` and the `--lm-hx-*` set (hex byte classes `zero print ctrl ff high` and their `mm-` minimap shades,
