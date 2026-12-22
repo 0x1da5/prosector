@@ -16,13 +16,16 @@ _TYPES = {"object": dict, "array": list, "string": str, "null": type(None)}
 
 
 def validate(inst: Any, schema: dict[str, Any], root: dict[str, Any], path: str = "$") -> list[str]:
-    """Tiny stdlib validator: $ref, const, enum, type, required, properties, items, pattern, minimum, anyOf, if/then."""
+    """Tiny stdlib validator: $ref (with siblings), const, enum, type, required, properties, items, pattern, minimum,
+    anyOf, not, if/then."""
+    errs: list[str] = []
     if "$ref" in schema:
         node: Any = root
         for part in [p for p in schema["$ref"].removeprefix("#").split("/") if p]:
             node = node[part]
-        return validate(inst, node, root, path)
-    errs: list[str] = []
+        errs += validate(inst, node, root, path)
+    if "not" in schema and not validate(inst, schema["not"], root, path):
+        errs.append(f"{path}: matches a shape it must not have")
     if "anyOf" in schema and not any(not validate(inst, s, root, path) for s in schema["anyOf"]):
         errs.append(f"{path}: matches no anyOf branch")
     if "const" in schema and inst != schema["const"]:

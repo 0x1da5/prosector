@@ -1,12 +1,13 @@
 """Builds the `format-inspector/layout@1` model from ELF headers, the `@2` model from PE headers and the `@3` model
-from Mach-O headers (`macho.py`). Facts only; pure function of the bytes."""
+from Mach-O headers (`macho.py`) and universal files (`fat.py`). Facts only; pure function of the bytes."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from . import macho, pe
+from . import fat, macho, pe
 from ._meta import MAX_NAME, MAX_SECTION_REGIONS, SCHEMA, SCHEMA_2, SCHEMA_3, __version__
+from ._model import MAX_JSON_INT
 from ._model import Errors as _Errors
 from ._model import Region
 from ._model import clip as _clip
@@ -34,7 +35,6 @@ from .elf import (
 
 PAGE_SIZE = 4096
 MAX_SEGMENT_REGIONS = 3000  # each LOAD can add up to 4 regions (segment, 2 slack, zero-fill)
-MAX_JSON_INT = 2**53 - 1
 
 _ET = {0: "NONE", 1: "REL", 2: "EXEC", 3: "DYN", 4: "CORE"}
 _MACHINES = {
@@ -92,18 +92,21 @@ _SCHEMA_IDS = {1: SCHEMA, 2: SCHEMA_2, 3: SCHEMA_3}
 
 def layout(data: bytes, schema: int | None = None) -> dict[str, Any]:
     """The layout model for `data`: `format-inspector/layout@1` for an ELF file (or what is not recognised), `@2` for
-    a PE file and `@3` for a Mach-O file. `schema` = 1, 2 or 3 picks the schema: an ELF file's `@2` and `@3` models are
+    a PE file and `@3` for a Mach-O or universal file (`fat.py`). `schema` = 1, 2 or 3 picks the schema: an ELF file's `@2` and `@3` models are
     its `@1` model with the new id, a PE file's `@3` model its `@2` model with the new id; a PE file has no `@1` model
-    and a Mach-O file no `@1` or `@2` model, and each says so. Never raises on hostile input: problems go to
+    and a Mach-O or universal file no `@1` or `@2` model, and each says so. A file that starts like a universal file
+    but is not one is not recognised, with the reason. Never raises on hostile input: problems go to
     `errors` / `limits`."""
     if schema not in (None, 1, 2, 3):
         raise ValueError(f"schema must be 1, 2 or 3, not {schema!r}")
-    if macho.is_macho(data):
+    why = fat.not_fat(data)
+    universal = fat.is_fat(data) and why is None
+    if macho.is_macho(data) or universal:
         if schema in (1, 2):
             m = _base(len(data), ["a Mach-O file needs format-inspector/layout@3 (--schema 3)"])
             m["schema"] = _SCHEMA_IDS[schema]
             return m
-        return macho.layout_thin(data, pe.Budget())
+        return fat.layout_fat(data) if universal else macho.layout_thin(data, pe.Budget())
     if pe.is_pe(data):
         if schema == 1:
             return _base(len(data), ["a PE file needs format-inspector/layout@2 (--schema 2)"])
@@ -111,7 +114,7 @@ def layout(data: bytes, schema: int | None = None) -> dict[str, Any]:
         if schema == 3:
             m["schema"] = SCHEMA_3
         return m
-    m = _elf_layout(data)
+    m = _elf_layout(data) if why is None else _base(len(data), [why])
     if schema in (2, 3):
         m["schema"] = _SCHEMA_IDS[schema]
     return m

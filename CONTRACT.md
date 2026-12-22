@@ -30,9 +30,10 @@ the bytes say, never a judgement), so the contract is the shape of those facts.
   optional `weak` on an import entry, and any string as an import's `dll` (a Mach-O file also uses `(self)`,
   `(dynamic lookup)`, `(executable)`, `(flat)`); an export's `ordinal` may be null, with the optional `resolver` and
   `kind` (`regular`, `thread_local`, `absolute`); the optional objects `macho` and `slices` (a universal file's
-  members, each with its own `layout` model). A Mach-O model has no `page_size`.
+  members, each with its own `layout` model, which has no `slices`). A Mach-O model has no `page_size`.
 - `listing@3` is `listing@2` plus: `format` values `macho` and `macho-fat`; the walk root kind `thread`; the optional
-  `slices` (one listing per member of a universal file, which has no blocks or roots of its own).
+  `slices` (one listing per member of a universal file, which has no blocks or roots of its own; a member's listing
+  has no `slices`).
 - The instruction listing (`--tsv`, `disassemble().tsv`: one tab-separated line per instruction, its columns in the
   disassembler README) belongs to `disassembler/listing@1`.
 - The JSON is the tool's own: `prosector … --json` hands over to the tool's CLI, so both print the same bytes.

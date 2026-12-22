@@ -182,3 +182,39 @@ def minimal(g: G | None = None, *, entry: bool = True, more: list[bytes] | None 
         cmds.append(g.main(0xF00))
     cmds += more or []
     return g.file(cmds, size=0x4100, extra=[(0xF00, b"\xc3" * 0x10)], **kw)
+
+
+# [fat.h FAT_MAGIC, FAT_CIGAM], [fat-cctools.h FAT_MAGIC_64, FAT_CIGAM_64]
+FAT_MAGIC, FAT_CIGAM, FAT_MAGIC_64, FAT_CIGAM_64 = 0xCAFEBABE, 0xBEBAFECA, 0xCAFEBABF, 0xBFBAFECA
+
+
+def arch(cputype: int, cpusubtype: int, offset: int, size: int, align: int, magic64: bool = False) -> bytes:
+    """[fat.h struct fat_arch] / [fat-cctools.h struct fat_arch_64] (reserved 0), big-endian."""
+    if magic64:
+        return struct.pack(">IIQQII", cputype, cpusubtype, offset, size, align, 0)
+    return struct.pack(">IIIII", cputype, cpusubtype, offset, size, align)
+
+
+def arch_size(magic64: bool = False) -> int:
+    return 32 if magic64 else 20
+
+
+def universal(members: list[bytes], magic64: bool = False, *, align: int = 12, nfat_arch: int | None = None) -> bytes:
+    """[fat.h struct fat_header] then one arch entry per member, big-endian ("always ... big-endian"); each member at
+    the next multiple of 2^align after the table (zero padding between), its cputype/cpusubtype copied from its own
+    header (either byte order). Members that are not Mach-O get cputype 0."""
+    step = 1 << align
+    pos = 8 + len(members) * arch_size(magic64)
+    table, body = b"", bytearray()
+    start = pos
+    for mb in members:
+        pos += -pos % step
+        word = int.from_bytes(mb[:4], "little")
+        e = "<" if word in (MH_MAGIC, MH_MAGIC_64) else ">"
+        cpu, sub = struct.unpack(e + "II", mb[4:12]) if len(mb) >= 12 else (0, 0)
+        table += arch(cpu, sub, pos, len(mb), align, magic64)
+        body.extend(bytes(pos - start - len(body)))
+        body.extend(mb)
+        pos += len(mb)
+    n = len(members) if nfat_arch is None else nfat_arch
+    return struct.pack(">II", FAT_MAGIC_64 if magic64 else FAT_MAGIC, n) + table + bytes(body)
