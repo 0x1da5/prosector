@@ -1,5 +1,5 @@
 // Hand-built `format-inspector/layout@3` models of a Mach-O file and of a universal file, in the shape the reader
-// writes (Task 2/3 of 0.5; the page tests swap them into a real page until the reader lands). A thin 64-bit executable:
+// writes, for the viewer's own specs (the real-page specs read real files: report/tests/macho.ts). A thin executable:
 // __PAGEZERO (memory only), __TEXT (the header, the load commands, __text, __cstring), __DATA (a zero-fill tail and
 // __bss), __LINKEDIT (symbol table, string table, export trie, code signature). A universal file: the fat header, the
 // arch table, padding and one `slice` per member, each member's model nested with offsets from its own first byte.

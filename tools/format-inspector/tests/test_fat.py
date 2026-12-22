@@ -341,3 +341,29 @@ def test_a_member_model_has_no_slices() -> None:
     bad["slices"][0]["layout"]["slices"] = []
     assert te.validate(bad, SCHEMA_3, SCHEMA_3)
     assert SCHEMA_3["$defs"]["thin"]["not"] == {"required": ["slices"]}
+
+
+def test_member_n_and_the_cli_slice(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """[fat.h struct fat_arch]: `member(model, N)` is member N's own model (the model of its bytes alone); `layout
+    --slice N` prints it. No member N, a member not read, or a file that is not universal: ValueError, exit 2."""
+    from format_inspector import member
+    from format_inspector.__main__ import main
+
+    data = mg.universal([X64, A64, b"\0" * 64])
+    m = layout(data)
+    assert member(m, 1) == layout(A64)
+    with pytest.raises(ValueError, match="slice 3 is out of range: 3 of 3 members read"):
+        member(m, 3)
+    with pytest.raises(ValueError, match="slice -1 is out of range"):
+        member(m, -1)
+    with pytest.raises(ValueError, match="slice 2 is not read: "):
+        member(m, 2)
+    with pytest.raises(ValueError, match="slice 0: the file is not a universal file"):
+        member(layout(X64), 0)
+    p = tmp_path / "fat"
+    p.write_bytes(data)
+    assert main(["layout", "--slice", "1", str(p)]) == 0
+    out = capsys.readouterr().out
+    assert out == json.dumps(layout(A64), sort_keys=True, indent=2) + "\n"
+    assert main(["layout", "--slice", "3", str(p)]) == 2
+    assert "slice 3 is out of range" in capsys.readouterr().err

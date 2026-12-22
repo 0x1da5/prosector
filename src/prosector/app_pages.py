@@ -160,9 +160,25 @@ const WINDOW = 4096, INFLIGHT = 8, whole = (n) => Number.isSafeInteger(n) && n >
 const WHY = { 416: "past the end", 404: "not held", 410: "bytes not held" };
 let pending = 0;
 const answer = (to, id, ok, rest, transfer = []) => to.postMessage({ prosector: 1, id, ok, ...rest }, "*", transfer);
+// A universal file's page asks for the page of the member chosen in it (`slice`): one at a time, the frame reloaded.
+let loading = false;
+async function member(n) {
+  if (loading) return;
+  loading = true;
+  try {
+    const r = await api(`/r/${id}/page?slice=${n}`);
+    if (r.ok) frame.srcdoc = await r.text();
+  } catch {
+    // the page already shown stays
+  } finally {
+    loading = false;
+  }
+}
 addEventListener("message", async (e) => {
   const m = e.data;
-  if (e.source !== frame.contentWindow || !m || m.prosector !== 1 || m.kind !== "bytes" || !whole(m.id)) return;
+  if (e.source !== frame.contentWindow || !m || m.prosector !== 1) return;
+  if (m.kind === "slice" && whole(m.index) && m.index < 10000) return member(m.index);
+  if (m.kind !== "bytes" || !whole(m.id)) return;
   const to = e.source, no = (reason) => answer(to, m.id, false, { reason });
   if (!whole(m.offset) || !Number.isSafeInteger(m.length) || m.length < 1 || m.length > WINDOW) return no("bad request");
   if (pending >= INFLIGHT) return no("busy");

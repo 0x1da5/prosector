@@ -3,8 +3,9 @@
 // and the hex view at its bytes. Body: the digests, then (beside the facts report.py wrote) the views Strings, Hex and
 // Disassembly (the listing report.py wrote). A universal file: the member switch above the tabs; Anatomy shows the
 // container's map, then the chosen member's; of the markup report.py wrote, an element with `data-slice="<index>"`
-// shows only while that member is chosen (its facts, its listing). Built into one file the Python package embeds (`npm
-// run build`, vite.config.mjs); the page never loads anything else.
+// shows only while that member is chosen (its facts, its listing). In the app, choosing a member whose listing block
+// says `data-more="1"` asks the wrapper for that member's own page (whose body's `data-slice-page` chooses it). Built
+// into one file the Python package embeds (`npm run build`, vite.config.mjs); the page never loads anything else.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
@@ -148,8 +149,16 @@ function pageSource(id: string, held: Uint8Array, size: number, proxy: FrameProx
 
 // ---- the page
 
-/** `walked`: the members whose listing the walk decoded (report.py marks them `data-walk="1"`). */
-type Data = { model: AnyLayoutModel; hashes: HashesData; strings: StringsData; held: Uint8Array; walked: ReadonlySet<number> }
+/** `walked`: the members whose listing the walk decoded (report.py marks them `data-walk="1"`); `start`: the member
+ * the page was made for (the app's page of one member, `data-slice-page` on the body), else null. */
+type Data = {
+  model: AnyLayoutModel
+  hashes: HashesData
+  strings: StringsData
+  held: Uint8Array
+  walked: ReadonlySet<number>
+  start: number | null
+}
 type Slots = { hashes: Element; strings: Element; hex: Element; slices: Element | null }
 
 /** The member switch of a universal file: tabs by the ARIA pattern (a click chooses; the arrow keys, Home and End move
@@ -206,12 +215,12 @@ function Parts({ model, selected, onSelect }: { model: AnyLayoutModel; selected:
 const withBytes = (m: AnyLayoutModel | null | undefined) => (m?.regions ?? []).filter((r) => r.file?.size)
 
 function Page({ data, slots, proxy, showView }: { data: Data; slots: Slots; proxy: FrameProxy; showView: (v: string) => void }): JSX.Element {
-  const { model, hashes, strings, held, walked } = data
+  const { model, hashes, strings, held, walked, start } = data
   const size = hashes.file_size
   const slices = useMemo(() => slicesOf(model), [model])
   const fat = model.format === 'macho-fat'
   // a universal file: the chosen member (its arch table index), its model, and where its bytes start in the file
-  const [pick, setPick] = useState<number | null>(() => firstSlice(slices, walked))
+  const [pick, setPick] = useState<number | null>(() => (slices.some((s) => s.index === start) ? start : firstSlice(slices, walked)))
   const slice = fat ? slices.find((s) => s.index === pick) : undefined
   const member = fat ? (slice?.layout ?? null) : model
   const base = slice?.offset ?? 0
@@ -231,6 +240,10 @@ function Page({ data, slots, proxy, showView }: { data: Data; slots: Slots; prox
   const choose = (i: number) => {
     setPick(i)
     setSelected(null)
+    // in the app, a member this page does not hold whole (`data-more`): the app makes its page (Ruling Z)
+    if (proxied && document.querySelector(`#r-view-disassembly [data-slice="${i}"][data-more="1"]`)) {
+      window.parent.postMessage({ prosector: 1, kind: 'slice', index: i }, '*')
+    }
   }
   // one selection at a time: a container region (a member's chooses that member) or a region of the member
   const selectOuter = (id: string | null) => {
@@ -358,7 +371,8 @@ if (el && model && hashes && strings && prefix && nav && group && hs && ss && xs
   const held = prefix.offset === 0 ? decode(prefix.base64) : new Uint8Array(0)
   // the members report.py marks as walked (`data-walk="1"` on the member's listing block): the switch starts at the first
   const walked = new Set(Array.from(document.querySelectorAll<HTMLElement>('#r-body [data-slice][data-walk="1"]'), (e) => Number(e.dataset.slice)))
-  const data = { model, hashes, strings, held, walked }
+  const at = Number(document.body.dataset.slicePage ?? NaN)
+  const data = { model, hashes, strings, held, walked, start: Number.isSafeInteger(at) ? at : null }
   let sl: Element | null = null
   if (model.format === 'macho-fat') {
     sl = document.createElement('div')

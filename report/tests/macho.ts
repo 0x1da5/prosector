@@ -1,61 +1,72 @@
-// The real-page specs for Mach-O and universal files, until the reader lands (0.5 Task 7 runs beside it): the bytes are
-// built here (a Mach-O header's magic and cputype, a few instruction bytes, a string; a universal file's fat header and
-// arch table around them), `prosector report` writes the page, and the page's layout data is swapped for the hand-built
-// model (viewer/tests/machoModel.ts). The page's policy hashes only its script and style, so the swap keeps it whole.
-// A universal page also gets one Body block per member (`data-slice`, `data-walk`), as report.py writes them.
-import type { LayoutModel3 } from '../../viewer/model'
-import { CSTRING_OFF, SLICE_AT, TEXT_OFF, THIN_SIZE } from '../../viewer/tests/machoModel'
+// The recipe the real-page specs use for Mach-O and universal files: built with struct by the format inspector's test
+// helper (machogen.py). Run as `python -I -c MACHO <format-inspector tests dir> <output path> <kind>`.
+// A thin member: __PAGEZERO; __TEXT (__text at 0x3f00 holding a few instructions, __cstring at 0x3f80 holding
+// `hello from <machine>`); __DATA (__data, and __bss as zero fill); __LINKEDIT (symbol and string tables, an export
+// trie); libSystem (two imports), a weak library (one), a flat lookup (one); exports regular, re-exported, thread
+// local and stub-and-resolver. Kinds: thin (arm64), thin-x86_64, fat (x86_64 then arm64, members at 0x4000 and
+// 0xc000), fat-long (its x86_64 member holds 12,031 instructions: past the page's 10,000, the arm64 member's listing is
+// not in the page), fat2 (a member that is not Mach-O, then arm64), hostile (17 members: x86_64, one not Mach-O, one
+// with markup and U+202E in a section, a segment, a library and an export name, then 14 arm64).
+export const SLICE_AT = (i: number) => 0x4000 + 0x8000 * i
+export const MACHO = `
+import sys
+sys.path.insert(0, sys.argv[1])
+import machogen as mg
+kind = sys.argv[3]
+evil = "<b>\\u202e"
+B, TEXT, CSTR, LE = mg.TEXT_ADDR, 0x3F00, 0x3F80, 0x5000
+CODE = {"x86_64": (mg.CPU_X86_64, 3, b"\\x31\\xc0\\xc3\\x90"), "arm64": (mg.CPU_ARM64, 0, b"\\xc0\\x03\\x5f\\xd6")}
 
-const CPU: Record<string, number> = { x86_64: 0x1000007, arm64: 0x100000c }
-const CODE: Record<string, number[]> = { x86_64: [0x31, 0xc0, 0xc3, 0x90], arm64: [0xc0, 0x03, 0x5f, 0xd6] }
+def thin(machine, hostile=False, long=False):
+    g = mg.G()
+    cpu, sub, code = CODE[machine]
+    at, size = (0x1000, 0x2F00) if long else (TEXT, 0x80)
+    if long:
+        code = b"\\x90" * (size - 1) + b"\\xc3"
+    name = (lambda s: evil if hostile else s)
+    strs, idx = mg.strtab(["_printf", "_exit", "_maybe", "_late"])
+    syms = b"".join(g.nlist(i, mg.N_UNDF | mg.N_EXT, 0, d) for i, d in zip(idx, [
+        mg.ordinal_desc(1), mg.ordinal_desc(1), mg.ordinal_desc(2, mg.N_WEAK_REF), mg.ordinal_desc(0xFE)]))
+    trie = mg.trie({
+        "__mh_execute_header": mg.regular(0),
+        "_" + name("main"): mg.regular(TEXT),
+        "_tls": mg.regular(0x4000, mg.EXPORT_THREAD_LOCAL),
+        "_again": mg.reexport(1, "_elsewhere"),
+        "_pick": mg.stub_resolver(TEXT + 0x10, TEXT + 0x20),
+    })
+    stroff, trieoff = LE + len(syms), LE + 0x180
+    cmds = [
+        g.seg("__PAGEZERO", 0, B, 0, 0, maxprot=0, initprot=0),
+        g.seg("__TEXT", B, 0x4000, 0, 0x4000, maxprot=5, initprot=5, sections=[
+            g.sect(name("__text"), "__TEXT", B + at, size, at, mg.S_ATTR_PURE_INSTRUCTIONS | mg.S_ATTR_SOME_INSTRUCTIONS, 4),
+            g.sect("__cstring", "__TEXT", B + CSTR, 0x40, CSTR, 0x2, 0),
+        ]),
+        g.seg(name("__DATA"), B + 0x4000, 0x2000, 0x4000, 0x1000, maxprot=3, initprot=3, sections=[
+            g.sect("__data", "__DATA", B + 0x4000, 0x100, 0x4000, 0, 3),
+            g.sect("__bss", "__DATA", B + 0x5000, 0x800, 0, mg.S_ZEROFILL, 3),
+        ]),
+        g.seg("__LINKEDIT", B + 0x6000, 0x800, LE, 0x800, maxprot=1, initprot=1),
+        g.dylib(f"/usr/lib/{evil}.dylib" if hostile else "/usr/lib/libSystem.B.dylib"),
+        g.dylib("/usr/lib/libmaybe.dylib", mg.LC_LOAD_WEAK_DYLIB),
+        g.symtab(LE, 4, stroff, len(strs)),
+        g.linkedit(mg.LC_DYLD_EXPORTS_TRIE, trieoff, len(trie)),
+        g.main(TEXT),
+    ]
+    cstr = f"hello from {machine}\\0".encode()
+    return g.file(cmds, cputype=cpu, cpusubtype=sub, size=LE + 0x800,
+                  extra=[(at, code), (CSTR, cstr), (LE, syms), (stroff, strs), (trieoff, trie)])
 
-/** One member's bytes: the 64-bit little-endian magic, its cputype, code at __text and `hello from <machine>` at
- * __cstring; a member that is not read (null) is zeros. */
-export function thinBytes(machine: string | null): Buffer {
-  const b = Buffer.alloc(THIN_SIZE)
-  if (machine === null) return b
-  b.writeUInt32LE(0xfeedfacf, 0)
-  b.writeUInt32LE(CPU[machine] ?? 0, 4)
-  Buffer.from(CODE[machine] ?? [0]).copy(b, TEXT_OFF)
-  b.write(`hello from ${machine}\0`, CSTRING_OFF, 'latin1')
-  return b
-}
-
-/** A universal file: the fat header and arch table (big-endian), each member at SLICE_AT(i). */
-export function fatBytes(members: (string | null)[]): Buffer {
-  const b = Buffer.alloc(SLICE_AT(members.length - 1) + THIN_SIZE)
-  b.writeUInt32BE(0xcafebabe, 0)
-  b.writeUInt32BE(members.length, 4)
-  members.forEach((m, i) => {
-    const at = 8 + 20 * i
-    b.writeUInt32BE((m && CPU[m]) ?? 0x12, at)
-    b.writeUInt32BE(SLICE_AT(i), at + 8)
-    b.writeUInt32BE(THIN_SIZE, at + 12)
-    b.writeUInt32BE(14, at + 16)
-    thinBytes(m).copy(b, SLICE_AT(i))
-  })
-  return b
-}
-
-/** JSON that stays text inside a script element (report.py's `_json_text`). */
-function jsonText(v: unknown): string {
-  return JSON.stringify(v).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
-}
-
-/** `html` (a page `prosector report` wrote) with its layout data replaced by `model`; for a universal file, each member
- * a facts block and a listing block (`data-slice`); each listing block carries `data-walk` ("1" for `walked`). */
-export function swapModel(html: string, model: LayoutModel3, walked: number[] = []): string {
-  const open = '<script type="application/json" id="prosector-layout-data">'
-  const at = html.indexOf(open)
-  const end = html.indexOf('</script>', at)
-  if (at < 0 || end < 0) throw new Error('no layout data in the page')
-  let out = html.slice(0, at + open.length) + jsonText(model) + html.slice(end)
-  for (const s of model.slices ?? []) {
-    const walk = walked.includes(s.index) ? '1' : '0'
-    const name = s.layout?.machine_name ?? 'not read'
-    out = out
-      .replace('<div class="r-views"', `<dl class="r-facts" data-slice="${s.index}"><dt>member</dt><dd>${s.index} ${name}</dd></dl>\n<div class="r-views"`)
-      .replace('<div id="r-view-disassembly" class="r-view">', `<div id="r-view-disassembly" class="r-view">\n<p class="r-cap" data-slice="${s.index}" data-walk="${walk}">listing of member ${s.index}</p>`)
-  }
-  return out
-}
+if kind == "thin":
+    data = thin("arm64")
+elif kind == "thin-x86_64":
+    data = thin("x86_64")
+elif kind == "fat":
+    data = mg.universal([thin("x86_64"), thin("arm64")], align=14)
+elif kind == "fat-long":
+    data = mg.universal([thin("x86_64", long=True), thin("arm64")], align=14)
+elif kind == "fat2":
+    data = mg.universal([b"\\0" * 0x100, thin("arm64")], align=14)
+else:  # hostile: 17 members, the third with hostile names, the second not a Mach-O file
+    data = mg.universal([thin("x86_64"), b"\\0" * 0x100, thin("arm64", True)] + [thin("arm64")] * 14, align=14)
+open(sys.argv[2], "wb").write(data)
+`

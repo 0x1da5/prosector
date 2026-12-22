@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { ELF } from './elf'
+import { MACHO } from './macho'
 
 // The app end to end: `prosector app --no-browser`, its launch page opened over file://, a file chosen, the report in
 // the frame. Fails on any policy violation, page error, console error (the frame's too) or request off 127.0.0.1.
@@ -15,6 +16,7 @@ const uv = (...args: string[]) => spawnSync('uv', ['run', '--no-sync', ...args],
 let app: ChildProcess | undefined
 let launch = ''
 let elf = ''
+let fat = '' // a universal file whose second member's listing is not in its first page
 let big = '' // past the 4 MiB a saved page holds: the frame reads its tail through the wrapper
 let size = -1 // the file's length, for the one request that is refused on purpose
 
@@ -24,6 +26,8 @@ test.beforeAll(async () => {
   elf = join(dir, 'small.elf')
   const made = uv('python', '-I', '-c', ELF, join(ROOT, 'tools', 'format-inspector', 'tests'), elf)
   expect(made.status).toBe(0)
+  fat = join(dir, 'fat-long.macho')
+  expect(uv('python', '-I', '-c', MACHO, join(ROOT, 'tools', 'format-inspector', 'tests'), fat, 'fat-long').status).toBe(0)
   big = join(dir, 'big.bin')
   const bytes = Buffer.alloc(4 * 1024 * 1024 + 0x2000)
   bytes.write('tail-of-the-file', 4 * 1024 * 1024 + 0x1000, 'latin1')
@@ -171,6 +175,25 @@ test('from the launch page to a report, under the pages\' policies', async ({ pa
   expect(asked.length).toBeGreaterThan(0)
   // only what the page does not hold is asked for
   for (const u of asked) expect(Number(new URL(u).searchParams.get('offset'))).toBeGreaterThanOrEqual(4 * 1024 * 1024)
+
+  // a universal file: choosing a member its page does not hold whole brings that member's page (Ruling Z)
+  const pages: string[] = []
+  page.on('request', (r) => /\/r\/[^/]+\/page/.test(r.url()) && pages.push(new URL(r.url()).search))
+  await page.goto(new URL('/', page.url()).href)
+  await page.locator('input[type=file]').setInputFiles(fat)
+  await page.waitForURL(/\/r\/[A-Za-z0-9_-]+$/)
+  const sw = frame.getByTestId('slice-switch')
+  await expect(sw.getByRole('tab', { name: 'x86_64' })).toHaveAttribute('aria-selected', 'true')
+  await expect(frame.locator('body')).not.toHaveAttribute('data-slice-page', /./)
+  await sw.getByRole('tab', { name: 'arm64' }).click()
+  await expect(frame.locator('body')).toHaveAttribute('data-slice-page', '1')
+  await expect(sw.getByRole('tab', { name: 'arm64' })).toHaveAttribute('aria-selected', 'true')
+  await frame.getByRole('tab', { name: 'Body' }).click()
+  await frame.getByRole('group', { name: 'view' }).getByRole('button', { name: 'Disassembly' }).click()
+  await expect(frame.locator('.r-walk[data-slice="1"]')).toContainText('member 1 starts at 0xc000')
+  await expect(frame.locator('.r-walk[data-slice="1"] table.r-listing')).toContainText('ret')
+  expect(pages).toEqual(['', '?slice=1'])
   expect(problems).toEqual([])
 })
+
 

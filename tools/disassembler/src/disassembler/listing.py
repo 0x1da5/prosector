@@ -26,6 +26,8 @@ class Listing:
     model: dict[str, Any]  # the listing@1 model (everything but the instructions)
     tsv: bytes  # one line per instruction, by file offset
     index: dict[str, Any]  # every INDEX_EVERY-th line's byte position and file offset
+    # a universal file's container: each member's own result (None for a member with no model), in `slices` order
+    members: tuple[Listing | None, ...] = ()
 
 
 def _hex(n: int) -> str:
@@ -150,6 +152,7 @@ def _universal(data: bytes, lm: dict[str, Any], caps: walk.Caps, n: int | None) 
     spent: dict[str, int] = dict.fromkeys(SHARED[:-1], 0)
     ran_out: set[str] = set()
     slices: list[dict[str, Any]] = []
+    results: list[Listing | None] = []
     for i, item in enumerate(items):
         idx = cast("dict[str, Any]", item).get("index") if isinstance(item, dict) else None
         index = idx if isinstance(idx, int) and not isinstance(idx, bool) and idx >= 0 else i
@@ -167,8 +170,9 @@ def _universal(data: bytes, lm: dict[str, Any], caps: walk.Caps, n: int | None) 
                     out["limits"].append({"what": what, "shown": getattr(caps, what), "total": None})
                     out["errors"].append(f"slice {index}: the {what} cap shared by every member ran out here")
         slices.append({"index": index, "listing": None if got is None else got.model, "reason": reason})
+        results.append(got)
     out["slices"] = slices
-    return Listing(out, b"", _empty_index())
+    return Listing(out, b"", _empty_index(), tuple(results))
 
 
 def _thin(data: bytes, lm: dict[str, Any], caps: walk.Caps) -> Listing:

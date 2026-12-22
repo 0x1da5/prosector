@@ -2,6 +2,6 @@
 
 from ._meta import SCHEMA, SCHEMA_2, SCHEMA_3, __version__
 from .files import read_file, shown
-from .layout import layout
+from .layout import layout, member
 
-__all__ = ["SCHEMA", "SCHEMA_2", "SCHEMA_3", "__version__", "layout", "read_file", "shown"]
+__all__ = ["SCHEMA", "SCHEMA_2", "SCHEMA_3", "__version__", "layout", "member", "read_file", "shown"]

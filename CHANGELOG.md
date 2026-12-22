@@ -9,6 +9,13 @@ and the viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 - Mach-O and universal (fat) file support: `format-inspector/layout@3` and `disassembler/listing@3`, with `--slice N` on
   `inspect` and `disasm` to read one member of a universal file. The report page shows a Mach-O file's segments,
   sections, dylibs, imports and exports. The rules follow Apple's published headers.
+- A universal file in the text and the page: `inspect` and `disasm` print the container, then each member under
+  `slice <i>`; the page holds the container's model, each member's facts and listing (a member's listing shows offsets
+  in the whole file, and says where the member starts), and the members' models and listings that fit its 31 MiB in
+  member order (a cut is said in the page's notes and in the member's place). In the app, choosing a member the page
+  does not hold whole brings that member's own page (`/r/<id>/page?slice=N`). `format_inspector.member(model, n)` and
+  `python -m format_inspector layout --slice N` give member N's model; a universal listing from
+  `disassembler.disassemble` carries each member's result in `members`.
 - The site gets a macOS demo report (a universal file built on a macOS runner), and CI builds it with clang, thins it
   with lipo and checks that each slice's model equals the model of the thinned file.
 
@@ -16,6 +23,7 @@ and the viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 - The walk now has a default time budget of 20 s in `disasm`, `report`, the app and the disassembler's own command
   (recorded in `limits[]` as `time_s` when it ends the walk; `--time-budget` still sets another). The Python function
   `disassemble()` keeps no budget unless given one, so its output stays the same for the same bytes.
+- The page and the app read every file with `layout@3` (the same content as `@1`/`@2` for an ELF or PE file).
 - The walk decodes faster where many paths start right after each other, and keeps less memory per instruction.
 - report: the page has a size budget of 31 MiB. The listing, then the strings, get the bytes the rest of the page
   leaves; a cut is said in the listing's line and in the strings' `limits` (`strings`).

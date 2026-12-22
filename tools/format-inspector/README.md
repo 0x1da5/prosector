@@ -10,10 +10,12 @@ hostile headers produce `errors[]` and `limits[]` entries in the model, never an
 
 ```
 python -m format_inspector layout <path>     # model as JSON on stdout (sorted keys)
+python -m format_inspector layout --slice N <path>   # a universal file: member N's own model
 ```
 
 Exit 2, with a message on stderr, when the path cannot be read or is not a regular file (a directory, a FIFO, a
-device); a regular file that is not ELF exits 0 with that fact in the model. File names in messages are escaped.
+device), and for `--slice N` when the file is not universal, has no member N, or member N is not read; a regular
+file that is not ELF exits 0 with that fact in the model. File names in messages are escaped.
 
 ```python
 from format_inspector import layout, read_file, shown

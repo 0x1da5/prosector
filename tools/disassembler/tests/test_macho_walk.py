@@ -319,6 +319,20 @@ def test_universal_container_listing_holds_one_thin_listing_per_member() -> None
     assert disassemble(data, model=lm).model == m
 
 
+def test_a_container_keeps_each_members_listing_text() -> None:
+    """[fat.h struct fat_arch]: the container result carries each member's whole result (its instruction text and
+    index too, offsets from the member's first byte), so a caller prints every member from one shared walk; a member
+    with no model has None."""
+    data, lm, members = universal()
+    r = disassemble(data)
+    assert [(x.model, x.tsv, x.index) for x in r.members if x] == [
+        (y.model, y.tsv, y.index) for y in (disassemble(mb) for mb in members)
+    ]
+    lm["slices"][1] = {**lm["slices"][1], "layout": None, "reason": "not read"}
+    assert disassemble(data, model=lm).members[1] is None
+    assert disassemble(members[0]).members == () and disassemble(data, slice=0).members == ()
+
+
 def test_slice_n_is_the_thin_listing_of_member_n() -> None:
     """[fat.h struct fat_arch]: `slice=N` gives member N's own listing, its text and index too."""
     data, _, members = universal()

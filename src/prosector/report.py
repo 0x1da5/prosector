@@ -14,18 +14,20 @@ import base64
 import hashlib
 import html
 import json
+from dataclasses import dataclass, field
 from importlib import resources
 from typing import Any
 
 from content_reader import hashes, strings
-from disassembler import DEFAULT_TIME_S, Caps, disassemble
+from disassembler import DEFAULT_TIME_S, Caps, Listing, disassemble
 from format_inspector import layout, shown
 
 from . import __version__
-from .text import Facts, Line, disasm_events, disasm_facts, gap_text, label_text, layout_facts, notes
+from .text import Facts, Line, disasm_events, disasm_facts, gap_text, label_text, layout_facts, member_at, notes
 
 BYTES_IN_PAGE = 4 * 1024 * 1024  # the file's first bytes kept in the page (base64), the rest cut and said
 LINES = 10_000  # instructions listed on the page by default; the rest are counted and the cap said
+MODELS = "members' models in the page"  # a universal file's cut: the members' models that did not fit
 PAGE_BYTES = 31 * 1024 * 1024  # the whole page: the listing, then the strings, get what the other parts leave
 
 
@@ -88,9 +90,12 @@ def _notes(model: dict[str, Any]) -> str:
     return out
 
 
-def _listing(model: dict[str, Any], tsv: bytes, cap: int, room: int) -> str:
+def _listing(
+    model: dict[str, Any], tsv: bytes, cap: int, room: int, index: int | None = None, base: int = 0
+) -> tuple[str, int]:
     """The listing as a table of at most `cap` instructions and about `room` bytes, under a line that says how many it
-    shows."""
+    shows; and that count. Member `index` of a universal file: offsets in the whole file (`base`, its offset, added),
+    and the line says so (Ruling X)."""
     rows: list[str] = []
     listed = used = 0
     for kind, item in disasm_events(model, tsv):
@@ -99,12 +104,12 @@ def _listing(model: dict[str, Any], tsv: bytes, cap: int, room: int) -> str:
                 break
             ln: Line = item
             row = (
-                f'<tr><td>{ln.offset:x}</td><td>{_e(ln.vaddr)}</td><td class="r-bytes">{_e(ln.bytes_spaced)}</td>'
+                f'<tr><td>{ln.offset + base:x}</td><td>{_e(ln.vaddr)}</td><td class="r-bytes">{_e(ln.bytes_spaced)}</td>'
                 f"<td>{_e(ln.instruction)}</td><td>{_e(ln.target or '')}</td></tr>"
             )
         elif listed < cap:
             text = gap_text(item) if kind == "gap" else label_text(item)
-            row = f'<tr class="r-{kind}"><td>{item["offset"]:x}</td><td colspan="4">{_e(text)}</td></tr>'
+            row = f'<tr class="r-{kind}"><td>{item["offset"] + base:x}</td><td colspan="4">{_e(text)}</td></tr>'
         else:
             continue
         used += len(row.encode())
@@ -114,18 +119,20 @@ def _listing(model: dict[str, Any], tsv: bytes, cap: int, room: int) -> str:
         listed += kind == "line"
     total = int(model.get("instructions", 0))
     if not total:
-        return '<p class="r-cap">No instructions were decoded.</p>'
+        return '<p class="r-cap">No instructions were decoded.</p>', 0
+    where = "" if index is None else f" (offsets from the start of the file; member {index} starts at {base:#x})"
+    command = "prosector disasm" if index is None else f"prosector disasm --slice {index}"
     said = (
-        f"All {total:,} decoded instructions, by file offset."
+        f"All {total:,} decoded instructions, by file offset{where}."
         if listed >= total
-        else f"The first {listed:,} of {total:,} decoded instructions, by file offset (the cap of this page);"
-        " prosector disasm prints them all."
+        else f"The first {listed:,} of {total:,} decoded instructions, by file offset{where} (the cap of this page);"
+        f" {command} prints them all."
     )
     head = "<tr><th>offset</th><th>address</th><th>bytes</th><th>instruction</th><th>direct target</th></tr>"
     return (
         f'<p class="r-cap">{_e(said)}</p><div class="r-scroll"><table class="r-listing">'
         f"<thead>{head}</thead><tbody>{''.join(rows)}</tbody></table></div>"
-    )
+    ), listed
 
 
 def _byte_prefix(data: bytes) -> dict[str, Any]:
@@ -154,40 +161,167 @@ def _strings_text(found: dict[str, Any], room: int) -> str:
     return _json_text(found)
 
 
-def report(data: bytes, name: str, lines: int | None = None, time_s: float | None = DEFAULT_TIME_S) -> str:
-    """The page for the file `data` (shown as `name`). Same bytes, name and caps: the same page."""
+@dataclass
+class _Member:
+    """One member of a universal file, as the page holds it: its facts (`data-slice` in Body), its walk summary and
+    listing (one `data-walk` block in the Disassembly view), and whether the app can show more of it (`data-more`)."""
+
+    index: int
+    facts: str = ""
+    walks: bool = False
+    walk: str = ""
+    listing: str = ""
+    more: bool = False
+
+
+@dataclass
+class _Page:
+    """The parts of one page; `html()` puts them together (Task 7's page contract for a universal file's members)."""
+
+    head: tuple[str, str, str, str, str, str]  # name, title, csp, sub, js, css
+    hashes: str
+    prefix: str
+    slice: int | None = None
+    layout: str = ""
+    facts: str = ""
+    limits: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])  # the layout's
+    cuts: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])  # the page's own
+    found: dict[str, Any] = field(default_factory=dict[str, Any])  # the strings (their limits go with the layout's)
+    walk: str = ""
+    listing: str = ""
+    strings: str = ""
+    members: list[_Member] = field(default_factory=list[_Member])
+
+    def notes(self) -> str:
+        """The layout's limits, the strings' (a cut of the strings to fit the page is one) and the page's own cuts."""
+        return _notes({"limits": [*self.limits, *self.found.get("limits", []), *self.cuts]})
+
+    def listing_bytes(self) -> int:
+        return len(self.listing.encode()) + sum(len(m.listing.encode()) for m in self.members)
+
+    def html(self) -> str:
+        facts = self.facts + "".join(f'\n<div data-slice="{m.index}">{m.facts}</div>' for m in self.members)
+        walk = "\n".join(
+            [self.walk, self.listing]
+            + [
+                f'<div class="r-walk" data-slice="{m.index}" data-walk="{int(m.walks)}"'
+                + (' data-more="1"' if m.more else "")
+                + f">{m.walk}{m.listing}</div>"
+                for m in self.members
+            ]
+        )
+        return _page(
+            *self.head, self.slice, self.layout, self.hashes, self.prefix, facts, self.notes(), walk, self.strings
+        )
+
+
+def report(
+    data: bytes, name: str, lines: int | None = None, time_s: float | None = DEFAULT_TIME_S, slice: int | None = None
+) -> str:
+    """The page for the file `data` (shown as `name`). Same bytes, name and caps: the same page. A universal file's
+    page holds the container's model, each member's model that fits and the listings that fit, in member order; with
+    `slice` (the app's page of one member, Ruling Z), member `slice` alone is walked and comes first. ValueError when
+    `slice` names no member of a universal file."""
     js, css = bundle()
-    model = layout(data, 2)  # the page's own UI reads the second schema for every file
-    walk = disassemble(data, model, Caps(time_s=time_s))
+    model = layout(data, 3)  # the page's own UI reads the third schema for every file
+    items: list[dict[str, Any]] = (model.get("slices") or []) if model.get("format") == "macho-fat" else []
+    if slice is not None and not 0 <= slice < len(items):
+        raise ValueError(f"slice {slice}: the file has no member {slice}")
+    if slice is None:
+        walk: Listing | None = disassemble(data, model, Caps(time_s=time_s))
+        walked: list[Listing | None] = list(walk.members)
+    else:
+        walk, one = None, disassemble(data, model, Caps(time_s=time_s), slice=slice)
+        walked = [one if i == slice else None for i in range(len(items))]
     digests, found = hashes(data), strings(data, time_s)
     prefix = _byte_prefix(data)
     cap = LINES if lines is None else max(0, lines)
-    facts = [f for f in layout_facts(model) if f[0] != "size"]  # the digests card above says the size
     name = shown(name)
     title = f"prosector · {name}"
     csp = f"default-src 'none'; script-src {inline_hash(js)}; style-src {inline_hash(css)}; base-uri 'none'; form-action 'none'"
     sub = f"{len(data):,} bytes · sha256 {hashlib.sha256(data).hexdigest()} · read, never run · prosector {__version__}"
-    parts = {
-        "layout": _json_text(model),
-        "hashes": _json_text(digests),
-        "bytes": _json_text(prefix),
-        "facts": _dl(facts),
-        "walk": _dl(disasm_facts(walk.model)) + "\n" + _notes(walk.model),
-    }
+    page = _Page((name, title, csp, sub, js, css), _json_text(digests), _json_text(prefix), slice)
+    page.limits, page.found = list(model.get("limits") or []), found
+    page.facts = _dl([f for f in layout_facts(model) if f[0] != "size"])  # the digests card above says the size
+    if prefix["length"] < len(data):
+        page.cuts.append({"what": "bytes in the page", "shown": prefix["length"], "total": len(data)})
+    if walk is not None:
+        page.walk = (_dl(disasm_facts(walk.model)) + "\n" if not items else "") + _notes(walk.model)
+    if not items:
+        assert walk is not None
+        page.layout = _json_text(model)
+        page.listing, _ = _listing(walk.model, walk.tsv, cap, PAGE_BYTES - len(page.html().encode()) - 1024)
+    else:
+        _members(page, model, items, walked)
+        room = PAGE_BYTES - len(page.html().encode()) - 1024 * (1 + len(items))  # each listing's line and head
+        for i in _order(len(items), slice):  # the app's chosen member first
+            got, item, m = walked[i], items[i], page.members[i]
+            if got is None:
+                continue
+            m.listing, n = _listing(got.model, got.tsv, cap, max(room, 0), m.index, item["offset"])
+            room, cap = room - len(m.listing.encode()), cap - n
+            m.more |= m.index != slice and (n < got.model["instructions"] or bool(got.model["limits"]))
+    # the listings took their part of the page; the strings get the bytes the rest leaves
+    page.strings = _strings_text(found, PAGE_BYTES - len(page.html().encode()) - 1024)
+    return page.html()
 
-    def page(listing: str, strings_json: str) -> str:
-        # the page's own cut and the strings' limits are listed with the layout facts
-        extra = [dict(lim) for lim in found["limits"]]
-        if prefix["length"] < len(data):
-            extra.append({"what": "bytes in the page", "shown": prefix["length"], "total": len(data)})
-        notes_html = _notes({"limits": [*(model.get("limits") or []), *extra]})
-        return _page(name, title, csp, sub, js, css, parts, notes_html, listing, strings_json)
 
-    # the listing, then the strings, get the bytes the rest of the page leaves (a little kept for the note of a cut)
-    room = PAGE_BYTES - len(page("", "").encode()) - 1024
-    listing = _listing(walk.model, walk.tsv, cap, room)
-    strings_json = _strings_text(found, room - len(listing.encode()))
-    return page(listing, strings_json)
+def _order(n: int, first: int | None) -> list[int]:
+    """The members in the order the page gives them its bytes: `first` (the app's chosen member), then the others."""
+    return ([first] if first is not None else []) + [i for i in range(n) if i != first]
+
+
+def _members(page: _Page, model: dict[str, Any], items: list[dict[str, Any]], walked: list[Listing | None]) -> None:
+    """A universal file's page: the container's model holding each member's model that fits (in `_order`), the rest
+    said in the member's place and in the page's limits; each member's facts and walk summary."""
+    first = page.slice
+    own = {i: _member_facts(x, layout_facts(x["layout"])[1:]) + _notes(x["layout"])
+           for i, x in enumerate(items) if x.get("layout") is not None}  # fmt: skip
+    page.members = [_Member(x["index"]) for x in items]
+    for i, (x, m, got) in enumerate(zip(items, page.members, walked, strict=True)):
+        if got is not None:
+            m.walks = got.model.get("arch") is not None
+            m.walk = _dl(disasm_facts(got.model)) + "\n" + _notes(got.model)
+        elif i in own and first is not None:  # the app's page of another member
+            why = f"Not walked in this page, which holds the listing of member {first}; choose this member in the app, or run prosector disasm --slice {x['index']}."
+            m.walk = f'<p class="r-cap">{_e(why)}</p>'
+        else:
+            why = f"Not walked: the member is not read ({shown(x.get('reason') or 'no reason given')})."
+            m.walk = f'<p class="r-cap">{_e(why)}</p>'
+    kept: set[int] = set()
+
+    def fill() -> None:
+        slices = list(items)
+        for i, x in enumerate(items):
+            m = page.members[i]
+            if i in kept:
+                m.facts = own[i]
+            elif i in own:
+                why = f"its model is not in this page (the cap of this page); prosector inspect --slice {x['index']} prints it"
+                slices[i] = {**x, "layout": None, "reason": why}
+                m.facts = _member_facts(x, [("not in this page", why)])
+            else:
+                m.facts = _member_facts(x, [("not read", shown(x.get("reason") or "no reason given"))])
+        page.layout = _json_text({**model, "slices": slices})
+        page.cuts = [x for x in page.cuts if x["what"] != MODELS]
+        if len(kept) < len(own):
+            page.cuts.append({"what": MODELS, "shown": len(kept), "total": len(own)})
+
+    fill()  # the page without the members' models: what it leaves goes to them, in order
+    room = PAGE_BYTES - len(page.html().encode()) - 1024
+    for i in _order(len(items), first):
+        need = len(_json_text(items[i]["layout"]).encode()) + len(own[i].encode()) if i in own else 0
+        if i in own and need <= room:
+            kept.add(i)
+            room -= need
+    fill()
+    for i, m in enumerate(page.members):  # the app can show more of a member read but not whole in this page
+        m.more = m.index != first and i in own and (i not in kept or walked[i] is None)
+
+
+def _member_facts(item: dict[str, Any], facts: Facts) -> str:
+    said = f"{item['index']}, at {member_at(item)}; offsets in its facts are from its first byte"
+    return _dl([("member", said), *facts])
 
 
 def _page(
@@ -197,11 +331,16 @@ def _page(
     sub: str,
     js: str,
     css: str,
-    parts: dict[str, str],
+    slice: int | None,
+    layout_json: str,
+    hashes_json: str,
+    bytes_json: str,
+    facts: str,
     notes_html: str,
-    listing: str,
+    walk: str,
     strings_json: str,
 ) -> str:
+    shown_first = "" if slice is None else f' data-slice-page="{slice}"'
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -213,7 +352,7 @@ def _page(
 <title>{_e(title)}</title>
 <style>{css}</style>
 </head>
-<body>
+<body{shown_first}>
 <header class="r-head"><h1>{_e(name)}</h1><p class="r-sub">{_e(sub)}</p></header>
 <nav class="r-tabs" role="tablist" aria-label="parts of the page" hidden>
 <button type="button" role="tab" id="r-tab-anatomy" aria-controls="r-anatomy" aria-selected="true" tabindex="0">Anatomy</button>
@@ -226,7 +365,7 @@ def _page(
 </section>
 <section id="r-body" class="r-panel" role="tabpanel" aria-labelledby="r-tab-body">
 <div id="prosector-hashes" class="r-hashes"></div>
-{parts["facts"]}
+{facts}
 {notes_html}
 <div class="r-views" role="group" aria-label="view" hidden>
 <button type="button" data-view="strings" aria-pressed="true">Strings</button>
@@ -236,15 +375,14 @@ def _page(
 <div id="r-view-strings" class="r-view"><div id="prosector-strings"></div></div>
 <div id="r-view-hex" class="r-view"><div id="prosector-hex"></div></div>
 <div id="r-view-disassembly" class="r-view">
-{parts["walk"]}
-{listing}
+{walk}
 </div>
 </section>
 </main>
-<script type="application/json" id="prosector-layout-data">{parts["layout"]}</script>
-<script type="application/json" id="prosector-hashes-data">{parts["hashes"]}</script>
+<script type="application/json" id="prosector-layout-data">{layout_json}</script>
+<script type="application/json" id="prosector-hashes-data">{hashes_json}</script>
 <script type="application/json" id="prosector-strings-data">{strings_json}</script>
-<script type="application/json" id="prosector-bytes-data">{parts["bytes"]}</script>
+<script type="application/json" id="prosector-bytes-data">{bytes_json}</script>
 <script>{js}</script>
 </body>
 </html>

@@ -120,6 +120,23 @@ def layout(data: bytes, schema: int | None = None) -> dict[str, Any]:
     return m
 
 
+def member(model: dict[str, Any], n: int) -> dict[str, Any]:
+    """Member `n`'s own model, from the model of a universal file [fat.h struct fat_arch] (offsets from the member's
+    first byte: the model of its bytes alone). ValueError, saying why, when the file is not universal, there is no
+    member `n` among those read, or member `n` is not read."""
+    if model.get("format") != "macho-fat":
+        raise ValueError(f"slice {n}: the file is not a universal file")
+    slices: list[dict[str, Any]] = model.get("slices") or []
+    if not 0 <= n < len(slices):
+        limits: list[dict[str, Any]] = model.get("limits") or []
+        cut = [x["total"] for x in limits if x.get("what") == "slices"]
+        raise ValueError(f"slice {n} is out of range: {len(slices)} of {cut[0] if cut else len(slices)} members read")
+    s = slices[n]
+    if s.get("layout") is None:
+        raise ValueError(f"slice {n} is not read: {s.get('reason') or 'no reason given'}")
+    return s["layout"]
+
+
 def _elf_layout(data: bytes) -> dict[str, Any]:
     """The `@1` model of an ELF file; `@1`'s "not an ELF file" for anything else."""
     fsize = len(data)

@@ -1,14 +1,12 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import type { LayoutModel3 } from '../../viewer/model'
-import { machoModel, SLICE_AT, universalModel } from '../../viewer/tests/machoModel'
 import { ELF } from './elf'
-import { fatBytes, swapModel, thinBytes } from './macho'
+import { MACHO, SLICE_AT } from './macho'
 import { PE } from './pe'
 
 // Real pages: `prosector report` on files built here (a small ELF made with struct by the format inspector's test
@@ -19,28 +17,25 @@ const ROOT = join(__dirname, '..', '..')
 const hasUv = spawnSync('uv', ['--version']).status === 0
 const uv = (...args: string[]) => execFileSync('uv', ['run', '--no-sync', ...args], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] })
 
-/** Writes `bytes` (the small ELF when omitted, or the PE recipe's `pe` kind) and its report page into a new folder;
- * the page's file:// URL. */
-function reportOf(name: string, bytes?: Buffer, pe?: 'small' | 'dense' | 'hostile'): string {
+type MachoKind = 'thin' | 'thin-x86_64' | 'fat' | 'fat2' | 'hostile'
+
+/** Writes `bytes` (the small ELF when omitted, the PE recipe's `pe` kind, or the Mach-O recipe's `macho` kind) and its
+ * report page into a new folder; the page's file:// URL. */
+function reportOf(name: string, bytes?: Buffer, pe?: 'small' | 'dense' | 'hostile', macho?: MachoKind): string {
   const dir = mkdtempSync(join(tmpdir(), 'prosector-page-'))
   const file = join(dir, name)
   const html = join(dir, `${name}.html`)
   const tests = join(ROOT, 'tools', 'format-inspector', 'tests')
   if (bytes) writeFileSync(file, bytes)
   else if (pe) uv('python', '-I', '-c', PE, tests, file, pe)
+  else if (macho) uv('python', '-I', '-c', MACHO, tests, file, macho)
   else uv('python', '-I', '-c', ELF, tests, file)
   uv('prosector', 'report', file, '-o', html)
   return pathToFileURL(html).href
 }
 
-/** A page of `bytes` with its layout data swapped for `model` (macho.ts: the reader is not there yet); `walked`: the
- * members marked as walked. */
-function machoPage(name: string, bytes: Buffer, model: LayoutModel3, walked: number[] = []): string {
-  const url = reportOf(name, bytes)
-  const path = fileURLToPath(url)
-  writeFileSync(path, swapModel(readFileSync(path, 'utf8'), model, walked))
-  return url
-}
+/** The page `prosector report` writes for the Mach-O recipe's `kind`. */
+const machoPage = (name: string, kind: MachoKind) => reportOf(name, undefined, undefined, kind)
 
 /** Opens `url`, collecting every policy violation, page error, console error and other request into the list. */
 async function open(page: Page, url: string): Promise<string[]> {
@@ -266,7 +261,7 @@ test.describe('real pages', () => {
   const member = (page: Page) => panel(page, 'Anatomy').getByTestId('member')
 
   test('macho-thin: segments drawn as mapped, protections and section attributes in the detail, load kinds in Imports', async ({ page }) => {
-    const problems = await open(page, machoPage('thin.macho', thinBytes('arm64'), machoModel()))
+    const problems = await open(page, machoPage('thin.macho', 'thin'))
     const anatomy = panel(page, 'Anatomy')
     await expect(sw(page)).toHaveCount(0)
     const map = anatomy.locator('#prosector-layout .lm').first()
@@ -289,22 +284,29 @@ test.describe('real pages', () => {
     await expect(ie.getByTestId('imp-row').nth(2)).toContainText('/usr/lib/libmaybe.dylibweak_maybeweak')
     await ie.getByRole('tab', { name: /Exports/ }).click()
     await expect(ie.getByTestId('exp-row').first().locator('td').first()).toHaveText('-')
-    await expect(ie.getByTestId('exp-row').nth(2)).toContainText('thread_local')
-    await expect(ie.getByTestId('exp-row').nth(3)).toContainText('1:_elsewhere')
-    await expect(ie.getByTestId('exp-row').nth(4)).toContainText('resolver 0x3f60')
+    await expect(ie.getByTestId('exp-row').nth(1)).toContainText('1:_elsewhere')
+    await expect(ie.getByTestId('exp-row').nth(3)).toContainText('resolver 0x3f20')
+    await expect(ie.getByTestId('exp-row').nth(4)).toContainText('thread_local')
     await page.locator('details.r-key summary').click()
     await expect(page.locator('.lm-key')).toContainText('segment, as the loader maps it')
     await expect(page.locator('.lm-key')).not.toContainText('page slack')
+    // Body: the facts in Mach-O words; the listing
+    await tab(page, 'Body').click()
+    const body = panel(page, 'Body')
+    await expect(body.locator('dl.r-facts').first()).toContainText('Mach-O 64-bit little endian, EXECUTE, arm64 (arm64_all), flags DYLDLINK NOUNDEFS PIE TWOLEVEL')
+    await view(page, 'Disassembly').click()
+    await expect(body.locator('table.r-listing')).toContainText('ret')
     expect(problems).toEqual([])
   })
 
   test('macho-universal: the container map, a member switch above the tabs driving Anatomy, Body and Hex offsets', async ({ page }) => {
-    const problems = await open(page, machoPage('fat.macho', fatBytes(['x86_64', 'arm64']), universalModel(), [1]))
+    const problems = await open(page, machoPage('fat.macho', 'fat'))
     const anatomy = panel(page, 'Anatomy')
     // the switch sits before the tabs; the first walked member is chosen
     await expect(sw(page).getByRole('tab')).toHaveText(['x86_64', 'arm64'])
     expect(await page.evaluate(() => document.querySelector('[data-testid="slice-switch"]')!.compareDocumentPosition(document.querySelector('nav.r-tabs')!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy()
-    await expect(sw(page).getByRole('tab', { name: 'arm64' })).toHaveAttribute('aria-selected', 'true')
+    await expect(sw(page).getByRole('tab', { name: 'x86_64' })).toHaveAttribute('aria-selected', 'true')
+    await sw(page).getByRole('tab', { name: 'arm64' }).click()
     const container = anatomy.getByTestId('container')
     await expect(container).toContainText('A universal file of 2 members')
     await expect(container.locator('[data-region="slice:0"][data-column="file"]')).toBeVisible()
@@ -325,29 +327,34 @@ test.describe('real pages', () => {
     const hex = anatomy.getByTestId('hex-explorer').last()
     await expect(hex.getByTestId('hx-hoverline')).toContainText(`0x${(SLICE_AT(1) + 0x3f00).toString(16)}`)
     await expect(hex.locator(`.hx-row[data-start="${SLICE_AT(1) + 0x3f00}"] .h`)).toContainText('c0 03 5f d6')
-    // Body: only the chosen member's blocks
+    // Body: only the chosen member's blocks; its listing at whole-file offsets, said above it (Ruling X)
     await tab(page, 'Body').click()
     const body = panel(page, 'Body')
-    await expect(body.locator('dl.r-facts[data-slice="1"]')).toBeVisible()
-    await expect(body.locator('dl.r-facts[data-slice="0"]')).toBeHidden()
+    await expect(body.locator('div[data-slice="1"]:not(.r-walk) > dl.r-facts')).toBeVisible()
+    await expect(body.locator('div[data-slice="0"]:not(.r-walk) > dl.r-facts')).toBeHidden()
+    await expect(body.locator('div[data-slice="1"]:not(.r-walk) > dl.r-facts')).toContainText('1, at 0xc000 in the file')
     await view(page, 'Disassembly').click()
-    await expect(body.getByText('listing of member 1')).toBeVisible()
-    await expect(body.getByText('listing of member 0')).toBeHidden()
-    // the switch by keys: ArrowLeft wraps to x86_64, both panels follow
+    const at = (i: number) => body.locator(`.r-walk[data-slice="${i}"]`)
+    await expect(at(1)).toBeVisible()
+    await expect(at(1)).toContainText('member 1 starts at 0xc000')
+    await expect(at(1).locator('table.r-listing td').first()).toHaveText('c000')
+    await expect(at(0)).toBeHidden()
+    // the switch by keys: ArrowLeft goes to x86_64, both panels follow
     await sw(page).getByRole('tab', { name: 'arm64' }).focus()
     await page.keyboard.press('ArrowLeft')
     await expect(sw(page).getByRole('tab', { name: 'x86_64' })).toBeFocused()
     await expect(sw(page).getByRole('tab', { name: 'x86_64' })).toHaveAttribute('aria-selected', 'true')
-    await expect(body.getByText('listing of member 0')).toBeVisible()
-    await expect(body.getByText('listing of member 1')).toBeHidden()
+    await expect(at(0)).toBeVisible()
+    await expect(at(0)).toContainText('xor eax, eax')
+    await expect(at(1)).toBeHidden()
     await page.keyboard.press('End')
     await expect(sw(page).getByRole('tab', { name: 'arm64' })).toHaveAttribute('aria-selected', 'true')
     // a string in member 0: that member chosen, its region selected, Hex at the string's file offset
     await view(page, 'Strings').click()
-    const at = SLICE_AT(0) + 0x3f80
-    await body.getByTestId('str-row').filter({ hasText: 'hello from x86_64' }).getByRole('button', { name: `0x${at.toString(16)}` }).click()
+    const str = SLICE_AT(0) + 0x3f80
+    await body.getByTestId('str-row').filter({ hasText: 'hello from x86_64' }).getByRole('button', { name: `0x${str.toString(16)}` }).click()
     await expect(sw(page).getByRole('tab', { name: 'x86_64' })).toHaveAttribute('aria-selected', 'true')
-    await expect(body.getByTestId('hex-explorer').getByTestId('hx-hoverline')).toContainText(`0x${at.toString(16)}`)
+    await expect(body.getByTestId('hex-explorer').getByTestId('hx-hoverline')).toContainText(`0x${str.toString(16)}`)
     await tab(page, 'Anatomy').click()
     await expect(member(page).getByTestId('layout-detail').locator('.lm-detail-name')).toHaveText('__TEXT,__cstring')
     // a member chosen from the container map
@@ -356,41 +363,43 @@ test.describe('real pages', () => {
     expect(problems).toEqual([])
   })
 
-  test('macho-universal: a member that is not read says why; with none walked the first read member is chosen', async ({ page }) => {
-    const problems = await open(page, machoPage('fat2.macho', fatBytes([null, 'arm64']), universalModel({ members: [null, 'arm64'] })))
-    await expect(sw(page).getByRole('tab')).toHaveText(['0x12', 'arm64'])
+  test('macho-universal: a member that is not read says why; the first read member is chosen', async ({ page }) => {
+    const problems = await open(page, machoPage('fat2.macho', 'fat2'))
+    await expect(sw(page).getByRole('tab')).toHaveText(['0x0', 'arm64'])
     await expect(sw(page).getByRole('tab', { name: 'arm64' })).toHaveAttribute('aria-selected', 'true')
-    await sw(page).getByRole('tab', { name: '0x12' }).click()
-    await expect(panel(page, 'Anatomy').getByTestId('member-reason')).toHaveText('This member is not read: no Mach-O header at this member\u2019s first byte')
+    await sw(page).getByRole('tab', { name: '0x0' }).click()
+    await expect(panel(page, 'Anatomy').getByTestId('member-reason')).toHaveText('This member is not read: the member does not start with a Mach-O header')
     await expect(member(page)).toHaveCount(0)
+    await tab(page, 'Body').click()
+    await view(page, 'Disassembly').click()
+    await expect(panel(page, 'Body').locator('.r-walk[data-slice="0"]')).toHaveText('Not walked: the member is not read (the member does not start with a Mach-O header).')
     expect(problems).toEqual([])
   })
 
-  test('macho-hostile: markup and U+202E in names, a library, an export, a reason and a member label stay text', async ({ page }) => {
-    const evil = '<b>\u202e'
-    const model = universalModel({ members: ['x86_64', null, ...Array.from({ length: 14 }, () => 'arm64')], hostile: evil })
-    model.slices![2].layout!.machine_name = evil
-    const problems = await open(page, machoPage('hostile.macho', fatBytes(['x86_64', null, ...Array.from({ length: 14 }, () => 'arm64')]), model))
+  test('macho-hostile: markup and U+202E in names, a library and an export stay text; 16 of 17 members', async ({ page }) => {
+    const problems = await open(page, machoPage('hostile.macho', 'hostile'))
     const anatomy = panel(page, 'Anatomy')
     await expect(sw(page).getByRole('tab')).toHaveCount(16)
-    await expect(sw(page).getByRole('tab').nth(2)).toHaveText('<b>⟨U+202E⟩')
     await expect(sw(page).getByRole('tab', { name: 'x86_64' })).toHaveAttribute('aria-selected', 'true')
+    await sw(page).getByRole('tab').nth(2).click()
     await anatomy.getByTestId('regions-table').locator('tr[data-region="seg:2"] button').click()
     await expect(member(page).getByTestId('layout-detail').locator('.lm-detail-name')).toHaveText('<b>⟨U+202E⟩')
     const ie = member(page).getByTestId('imports-exports')
     await expect(ie.getByTestId('imp-row').first()).toContainText('/usr/lib/<b>')
     await ie.getByRole('tab', { name: /Exports/ }).click()
-    await expect(ie.getByTestId('exp-row').nth(1)).toContainText('_<b>')
+    await expect(ie.getByTestId('exp-row').filter({ hasText: '_<b>' })).toHaveCount(1)
     await sw(page).getByRole('tab').nth(1).click()
-    await expect(anatomy.getByTestId('member-reason')).toHaveText('This member is not read: no Mach-O header <b>⟨U+202E⟩')
-    await expect(page.locator('[data-testid="slice-switch"] b, svg.lm-svg b, [data-testid="imports-exports"] b, [data-testid="regions-table"] b, [data-testid="layout-detail"] b, [data-testid="member-reason"] b')).toHaveCount(0)
+    await expect(anatomy.getByTestId('member-reason')).toHaveText('This member is not read: the member does not start with a Mach-O header')
+    await expect(page.locator('[data-testid="slice-switch"] b, svg.lm-svg b, [data-testid="imports-exports"] b, [data-testid="regions-table"] b, [data-testid="layout-detail"] b, [data-testid="member-reason"] b, #r-body b')).toHaveCount(0)
+    await tab(page, 'Body').click()
+    await expect(panel(page, 'Body').locator('.r-notes').first()).toContainText('slices: 16 of 17 shown')
     expect(problems).toEqual([])
   })
 
   for (const colorScheme of ['light', 'dark'] as const)
     test(`macho-universal in ${colorScheme}: the member switch takes the page's colours`, async ({ page }) => {
       await page.emulateMedia({ colorScheme })
-      const problems = await open(page, machoPage('fat.macho', fatBytes(['x86_64', 'arm64']), universalModel(), [0]))
+      const problems = await open(page, machoPage('fat.macho', 'fat'))
       const [on, off] = await Promise.all([
         sw(page).getByRole('tab', { name: 'x86_64' }).evaluate((e) => getComputedStyle(e).backgroundColor),
         sw(page).getByRole('tab', { name: 'arm64' }).evaluate((e) => getComputedStyle(e).backgroundColor),
@@ -406,7 +415,7 @@ test.describe('real pages', () => {
   for (const colorScheme of ['light', 'dark'] as const)
     test(`macho-thin in ${colorScheme}: the tables take the page's colours`, async ({ page }) => {
       await page.emulateMedia({ colorScheme })
-      const problems = await open(page, machoPage('thin.macho', thinBytes('x86_64'), machoModel({ machine_name: 'x86_64' })))
+      const problems = await open(page, machoPage('thin.macho', 'thin-x86_64'))
       const cell = panel(page, 'Anatomy').getByTestId('imp-row').first().locator('td').first()
       const fg = await cell.evaluate((e) => getComputedStyle(e).color)
       const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
