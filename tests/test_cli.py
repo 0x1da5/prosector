@@ -463,7 +463,7 @@ def test_inspect_a_universal_file_lists_each_member_under_its_slice(
     w = words(out)
     lines = out.splitlines()
     assert rc == 0
-    assert "format universal (2 programs: x86_64, arm64e)" in w
+    assert "format universal, 2 members (2 read): x86_64, arm64e" in w
     assert "schema format-inspector/layout@3 (format-inspector 0.4.0)" in w
     assert not any(x.startswith("entry") for x in w[: w.index("slice 0")])
     assert any(ln.split()[:3] == ["slice:1", "slice", "arm64e"] for ln in w)
@@ -493,7 +493,8 @@ def test_inspect_a_universal_file_lists_each_member_under_its_slice(
 
 def test_universal_hostile_members_are_said(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """[fat.h struct fat_arch]: a member that is not Mach-O and a member past the end of the file are not read, and
-    say why; 17 members: 16 read and the cut said."""
+    say why (the format line counts every member and marks those not read, by the table's CPU type); 17 members: 16
+    read and the cut said."""
     import struct
 
     raw = bytearray(mg.universal([mg.minimal(), b"\x7fELF" + bytes(60), mg.minimal()]))
@@ -506,11 +507,13 @@ def test_universal_hostile_members_are_said(tmp_path: Path, capsys: pytest.Captu
         assert rc == 0, cmd
         assert "not read the member does not start with a Mach-O header" in w
         assert "not read the member starts past the end of the file" in w
+    rc, out = run(capsys, main, ["inspect", str(p)])
+    assert "format universal, 3 members (3 read): x86_64, 0x0 (not read), X86_64 (not read)" in words(out)
     p17 = tmp_path / "f17"
     p17.write_bytes(mg.universal([mg.minimal()] * 17, align=4))
     rc, out = run(capsys, main, ["inspect", str(p17)])
     w = words(out)
-    assert rc == 0 and "format universal (16 programs: " + ", ".join(["x86_64"] * 16) + ")" in w
+    assert rc == 0 and "format universal, 17 members (16 read): " + ", ".join(["x86_64"] * 16) in w
     assert "slices: 16 of 17 shown" in w and "slice 15" in out and "slice 16" not in out
     rc, out = run(capsys, main, ["disasm", str(p17)])
     assert rc == 0 and "slices: 16 of 17 shown" in words(out)
@@ -562,8 +565,49 @@ def test_slice_reaches_both_commands_and_both_forms(tmp_path: Path, capsys: pyte
         (["inspect", "--slice", "2", p], "slice 2 is not read: "),
         (["inspect", "--slice", "0", str(one)], "slice 0: the file is not a universal file"),
         (["disasm", "--slice", "3", p], "slice 3 is out of range"),
+        (
+            ["disasm", "--slice", "2", p],
+            "prosector: slice 2 is not read: the member does not start with a Mach-O header",
+        ),
+        (["disasm", "--json", "--slice", "2", p], "disassembler: slice 2 is not read: "),
         (["disasm", "--slice", "0", str(one)], "not a universal file"),
         (["disasm", "--json", "--slice", "0", str(one)], "not a universal file"),
     ):
         assert main(argv) == 2, argv
         assert why in capsys.readouterr().err, argv
+
+
+def test_slice_n_is_the_member_read_alone(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """[fat.h struct fat_arch] "file offset to this object file": `inspect --slice N` and `disasm --slice N` read
+    member N as a separate file, with its own table-text budget; the whole file's lines show the container's model,
+    where an earlier member spent the budget the members share."""
+    blob = mg.wide_trie()
+    big = mg.with_linkedit(G64, [G64.linkedit(mg.LC_DYLD_EXPORTS_TRIE, 0x4000, len(blob))], blob)
+    small_trie = mg.trie({"_f": mg.regular(0xF04)})
+    small = mg.with_linkedit(G64, [G64.linkedit(mg.LC_DYLD_EXPORTS_TRIE, 0x4000, len(small_trie))], small_trie)
+    p = str(fat(tmp_path, [big, small]))
+    rc, out = run(capsys, main, ["inspect", "--slice", "1", p])
+    w = words(out)
+    assert rc == 0 and "exports 1 entry" in w and "table_text: 0 of 1 shown" not in w
+    rc, out = run(capsys, main, ["inspect", p])
+    assert rc == 0 and "exports 0 entries" in words(out)[words(out).index("slice 1") :]
+    rc, out = run(capsys, main, ["disasm", "--slice", "1", p])
+    assert (
+        rc == 0 and "walk roots 3 (entry 1, export 1, section 1)" in words(out) and "28f04 <_f> (export)" in words(out)
+    )
+
+
+def test_a_macho_file_with_no_entry_command_says_none(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """[loader.h LC_MAIN, LC_UNIXTHREAD]: a file with neither has no entry point; the model's `entry` is 0x0 with no
+    `entry_region` (CONTRACT.md), and the text says none rather than an address; an LC_UNIXTHREAD with no state of
+    the file's CPU type gives no address either, and the text points to the error saying so."""
+    p = tmp_path / "noentry"
+    p.write_bytes(mg.minimal(entry=False))
+    rc, out = run(capsys, main, ["inspect", str(p)])
+    w = words(out)
+    assert rc == 0 and "entry none (no LC_MAIN or LC_UNIXTHREAD)" in w and not any("entry 0x0" in x for x in w)
+    p.write_bytes(mg.minimal())
+    assert "entry 0x100000f00 in __TEXT,__text (sect:1.0)" in words(run(capsys, main, ["inspect", str(p)])[1])
+    p.write_bytes(mg.minimal(entry=False, more=[G64.thread([(99, bytes(8))])]))  # LC_UNIXTHREAD, no state with a PC
+    w = words(run(capsys, main, ["inspect", str(p)])[1])
+    assert "entry none (the LC_MAIN or LC_UNIXTHREAD gives no address; see the notes)" in w

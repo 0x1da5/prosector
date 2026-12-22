@@ -238,10 +238,13 @@ def main(argv: list[str] | None = None) -> int:
         model = layout(data, args.schema)
         if args.slice is not None:
             try:
-                member(model, args.slice)
+                alone = member(data, args.slice, model)  # read as a separate file: its own table-text budget
             except ValueError as e:  # not universal, no member N, or member N not read
                 print(f"prosector: {e}", file=sys.stderr)
                 return 2
+            slices = list(model["slices"])
+            slices[args.slice] = {**slices[args.slice], "layout": alone}
+            model = {**model, "slices": slices}
         _write(layout_text(model, args.path, hashes(data), only=args.slice))
         return 0
     if args.cmd == "disasm":
@@ -259,7 +262,7 @@ def main(argv: list[str] | None = None) -> int:
         lm = layout(data, args.schema)
         try:
             r = disassemble(data, lm, caps=Caps(time_s=args.time_budget), slice=args.slice)
-        except ValueError as e:  # no member N, or not a universal file
+        except ValueError as e:  # no member N, member N not read, or not a universal file
             print(f"prosector: {e}", file=sys.stderr)
             return 2
         walked = [(x.model, x.tsv) if x else None for x in r.members]

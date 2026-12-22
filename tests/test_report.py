@@ -317,8 +317,16 @@ def test_a_universal_page_holds_the_container_and_each_member() -> None:
     )
     assert "<tr><td>6f00</td><td>0x100000f00</td>" in view or "<tr><td>6f00</td>" in view
     facts = html.unescape(p.split('<section id="r-body"')[1].split('<div class="r-views"')[0])
-    assert "universal (2 programs: x86_64, x86_64)" in facts
+    assert "universal, 2 members (2 read): x86_64, x86_64" in facts
     assert "1, at 0x6000 in the file, 16,640 bytes; offsets in its facts are from its first byte" in facts
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_a_macho_page_with_no_entry_command_says_none() -> None:
+    """[loader.h LC_MAIN, LC_UNIXTHREAD]: neither present: the page's facts say the entry is none, not 0x0."""
+    p = rep.report(mg.minimal(entry=False), "noentry")
+    assert "<dt>entry</dt><dd>none (no LC_MAIN or LC_UNIXTHREAD)</dd>" in p
+    assert "<dt>entry</dt><dd>0x100000f00 in __TEXT,__text (sect:1.0)</dd>" in rep.report(mg.minimal(), "m")
 
 
 @pytest.mark.usefixtures("stub_bundle")
@@ -355,7 +363,8 @@ def test_a_universal_pages_names_stay_text() -> None:
 @pytest.mark.usefixtures("stub_bundle")
 def test_the_apps_page_of_one_member() -> None:
     """Ruling Z: `slice=N` walks member N alone and lists it first; the other members say where their listing is and
-    carry `data-more` (the app asks for their page when one is chosen); no member N: ValueError."""
+    carry `data-more` (the app asks for their page when one is chosen); a member not read has a page that says so;
+    no member N: ValueError."""
     data = mg.universal([mg.minimal(), mg.minimal(), b"\0" * 64])
     p = rep.report(data, "fat", slice=1)
     assert '<body data-slice-page="1">' in p
@@ -367,6 +376,9 @@ def test_the_apps_page_of_one_member() -> None:
     ]
     assert "Not walked in this page, which holds the listing of member 1" in html.unescape(view)
     assert "member 1 starts at 0x6000" in html.unescape(view)
+    p = rep.report(data, "fat", slice=2)  # a member not read: its page says so, nothing walked
+    assert re.findall(r'data-slice="(\d+)" data-walk="([01])"', p) == [("0", "0"), ("1", "0"), ("2", "0")]
+    assert "Not walked: the member is not read (the member does not start with a Mach-O header)." in html.unescape(p)
     for bad in (3, -1):
         with pytest.raises(ValueError, match="no member"):
             rep.report(data, "fat", slice=bad)

@@ -436,7 +436,10 @@ def test_cli_slice_and_universal_outputs(tmp_path: Path, monkeypatch: pytest.Mon
     unread = tmp_path / "unread"
     unread.write_bytes(mg.universal([members[0], b"\0" * 64]))
     assert main(["listing", str(unread), "--slice", "1"]) == 2
-    assert capsys.readouterr() == ("", "disassembler: slice 1 is not read: the member does not start with a Mach-O header\n")
+    assert capsys.readouterr() == (
+        "",
+        "disassembler: slice 1 is not read: the member does not start with a Mach-O header\n",
+    )
 
     def no_walk(*_a: Any, **_k: Any) -> Any:
         raise AssertionError("walked")

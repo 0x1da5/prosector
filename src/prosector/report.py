@@ -235,7 +235,8 @@ def report(
         walk: Listing | None = disassemble(data, model, Caps(time_s=time_s))
         walked: list[Listing | None] = list(walk.members)
     else:
-        walk, one = None, disassemble(data, model, Caps(time_s=time_s), slice=slice)
+        read = items[slice].get("layout") is not None  # a member not read: its page says so, nothing walked
+        walk, one = None, disassemble(data, model, Caps(time_s=time_s), slice=slice) if read else None
         walked = [one if i == slice else None for i in range(len(items))]
     digests, found = hashes(data), strings(data, time_s)
     prefix = _byte_prefix(data)
