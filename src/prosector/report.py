@@ -18,7 +18,7 @@ from importlib import resources
 from typing import Any
 
 from content_reader import hashes, strings
-from disassembler import Caps, disassemble
+from disassembler import DEFAULT_TIME_S, Caps, disassemble
 from format_inspector import layout, shown
 
 from . import __version__
@@ -26,6 +26,7 @@ from .text import Facts, Line, disasm_events, disasm_facts, gap_text, label_text
 
 BYTES_IN_PAGE = 4 * 1024 * 1024  # the file's first bytes kept in the page (base64), the rest cut and said
 LINES = 10_000  # instructions listed on the page by default; the rest are counted and the cap said
+PAGE_BYTES = 31 * 1024 * 1024  # the whole page: the listing, then the strings, get what the other parts leave
 
 
 class BundleMissing(Exception):
@@ -87,23 +88,30 @@ def _notes(model: dict[str, Any]) -> str:
     return out
 
 
-def _listing(model: dict[str, Any], tsv: bytes, cap: int) -> str:
-    """The listing as a table of at most `cap` instructions, under a line that says how many it shows."""
+def _listing(model: dict[str, Any], tsv: bytes, cap: int, room: int) -> str:
+    """The listing as a table of at most `cap` instructions and about `room` bytes, under a line that says how many it
+    shows."""
     rows: list[str] = []
-    listed = 0
+    listed = used = 0
     for kind, item in disasm_events(model, tsv):
         if kind == "line":
             if listed == cap:
                 break
-            listed += 1
             ln: Line = item
-            rows.append(
+            row = (
                 f'<tr><td>{ln.offset:x}</td><td>{_e(ln.vaddr)}</td><td class="r-bytes">{_e(ln.bytes_spaced)}</td>'
                 f"<td>{_e(ln.instruction)}</td><td>{_e(ln.target or '')}</td></tr>"
             )
         elif listed < cap:
             text = gap_text(item) if kind == "gap" else label_text(item)
-            rows.append(f'<tr class="r-{kind}"><td>{item["offset"]:x}</td><td colspan="4">{_e(text)}</td></tr>')
+            row = f'<tr class="r-{kind}"><td>{item["offset"]:x}</td><td colspan="4">{_e(text)}</td></tr>'
+        else:
+            continue
+        used += len(row.encode())
+        if used > room:
+            break
+        rows.append(row)
+        listed += kind == "line"
     total = int(model.get("instructions", 0))
     if not total:
         return '<p class="r-cap">No instructions were decoded.</p>'
@@ -125,23 +133,75 @@ def _byte_prefix(data: bytes) -> dict[str, Any]:
     return {"offset": 0, "length": n, "file_size": len(data), "base64": base64.b64encode(data[:n]).decode("ascii")}
 
 
-def report(data: bytes, name: str, lines: int | None = None, time_s: float | None = None) -> str:
+def _strings_text(found: dict[str, Any], room: int) -> str:
+    """The strings' JSON, holding the first strings that fit in `room` bytes; a cut is said as the strings cap is
+    (`{"what": "strings", "total": null}`), so the viewer marks where the kept strings end."""
+    text = _json_text(found)
+    if len(text.encode()) <= room:
+        return text
+    limits = [lim for lim in found["limits"] if lim["what"] != "strings"]
+    cut = {**found, "strings": [], "limits": [*limits, {"what": "strings", "shown": 0, "total": None}]}
+    used = len(_json_text(cut).encode()) + 32  # the shown count's digits and the commas
+    kept = 0
+    for item in found["strings"]:
+        used += len(_json_text(item).encode()) + 1
+        if used > room:
+            break
+        kept += 1
+    cut["strings"] = found["strings"][:kept]
+    cut["limits"][-1]["shown"] = kept
+    found.update(cut)
+    return _json_text(found)
+
+
+def report(data: bytes, name: str, lines: int | None = None, time_s: float | None = DEFAULT_TIME_S) -> str:
     """The page for the file `data` (shown as `name`). Same bytes, name and caps: the same page."""
     js, css = bundle()
     model = layout(data, 2)  # the page's own UI reads the second schema for every file
     walk = disassemble(data, model, Caps(time_s=time_s))
     digests, found = hashes(data), strings(data, time_s)
     prefix = _byte_prefix(data)
-    # the page's own cut and the strings' limits are listed with the layout facts
-    extra = [dict(lim) for lim in found["limits"]]
-    if prefix["length"] < len(data):
-        extra.append({"what": "bytes in the page", "shown": prefix["length"], "total": len(data)})
     cap = LINES if lines is None else max(0, lines)
     facts = [f for f in layout_facts(model) if f[0] != "size"]  # the digests card above says the size
     name = shown(name)
     title = f"prosector · {name}"
     csp = f"default-src 'none'; script-src {inline_hash(js)}; style-src {inline_hash(css)}; base-uri 'none'; form-action 'none'"
     sub = f"{len(data):,} bytes · sha256 {hashlib.sha256(data).hexdigest()} · read, never run · prosector {__version__}"
+    parts = {
+        "layout": _json_text(model),
+        "hashes": _json_text(digests),
+        "bytes": _json_text(prefix),
+        "facts": _dl(facts),
+        "walk": _dl(disasm_facts(walk.model)) + "\n" + _notes(walk.model),
+    }
+
+    def page(listing: str, strings_json: str) -> str:
+        # the page's own cut and the strings' limits are listed with the layout facts
+        extra = [dict(lim) for lim in found["limits"]]
+        if prefix["length"] < len(data):
+            extra.append({"what": "bytes in the page", "shown": prefix["length"], "total": len(data)})
+        notes_html = _notes({"limits": [*(model.get("limits") or []), *extra]})
+        return _page(name, title, csp, sub, js, css, parts, notes_html, listing, strings_json)
+
+    # the listing, then the strings, get the bytes the rest of the page leaves (a little kept for the note of a cut)
+    room = PAGE_BYTES - len(page("", "").encode()) - 1024
+    listing = _listing(walk.model, walk.tsv, cap, room)
+    strings_json = _strings_text(found, room - len(listing.encode()))
+    return page(listing, strings_json)
+
+
+def _page(
+    name: str,
+    title: str,
+    csp: str,
+    sub: str,
+    js: str,
+    css: str,
+    parts: dict[str, str],
+    notes_html: str,
+    listing: str,
+    strings_json: str,
+) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -166,8 +226,8 @@ def report(data: bytes, name: str, lines: int | None = None, time_s: float | Non
 </section>
 <section id="r-body" class="r-panel" role="tabpanel" aria-labelledby="r-tab-body">
 <div id="prosector-hashes" class="r-hashes"></div>
-{_dl(facts)}
-{_notes({"limits": [*(model.get("limits") or []), *extra]})}
+{parts["facts"]}
+{notes_html}
 <div class="r-views" role="group" aria-label="view" hidden>
 <button type="button" data-view="strings" aria-pressed="true">Strings</button>
 <button type="button" data-view="hex" aria-pressed="false">Hex</button>
@@ -176,16 +236,15 @@ def report(data: bytes, name: str, lines: int | None = None, time_s: float | Non
 <div id="r-view-strings" class="r-view"><div id="prosector-strings"></div></div>
 <div id="r-view-hex" class="r-view"><div id="prosector-hex"></div></div>
 <div id="r-view-disassembly" class="r-view">
-{_dl(disasm_facts(walk.model))}
-{_notes(walk.model)}
-{_listing(walk.model, walk.tsv, cap)}
+{parts["walk"]}
+{listing}
 </div>
 </section>
 </main>
-<script type="application/json" id="prosector-layout-data">{_json_text(model)}</script>
-<script type="application/json" id="prosector-hashes-data">{_json_text(digests)}</script>
-<script type="application/json" id="prosector-strings-data">{_json_text(found)}</script>
-<script type="application/json" id="prosector-bytes-data">{_json_text(prefix)}</script>
+<script type="application/json" id="prosector-layout-data">{parts["layout"]}</script>
+<script type="application/json" id="prosector-hashes-data">{parts["hashes"]}</script>
+<script type="application/json" id="prosector-strings-data">{strings_json}</script>
+<script type="application/json" id="prosector-bytes-data">{parts["bytes"]}</script>
 <script>{js}</script>
 </body>
 </html>

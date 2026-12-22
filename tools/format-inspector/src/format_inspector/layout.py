@@ -598,10 +598,11 @@ def _pe_layout(data: bytes) -> dict[str, Any]:
             errs.add(f"{sid}: SizeOfRawData {_hex(raw)} is not a multiple of FileAlignment {_hex(fa)} (the spec: it "
                      "must be)")  # fmt: skip
         if h.low_alignment and raw and s.pointer_to_raw_data != s.virtual_address:
-            # [PE §Section Data]
+            # [PE §Section Data]: a broken "must", kept as written
             errs.add(f"{sid}: PointerToRawData {_hex(s.pointer_to_raw_data)} differs from its RVA "
-                     f"{_hex(s.virtual_address)}; with SectionAlignment below the page size the spec puts section "
-                     "data at its RVA, so the section is shown there")  # fmt: skip
+                     f"{_hex(s.virtual_address)} while SectionAlignment is below the page size; the spec: \"the "
+                     "location of section data in the file must match its location in memory ... the physical offset "
+                     "for section data is the same as the RVA\"; shown at PointerToRawData as written")  # fmt: skip
         if sa and s.virtual_address % sa:
             errs.add(f"{sid}: VirtualAddress {_hex(s.virtual_address)} is not a multiple of SectionAlignment (the "
                      "spec: it must be)")  # fmt: skip

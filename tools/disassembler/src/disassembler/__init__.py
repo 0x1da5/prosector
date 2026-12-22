@@ -2,6 +2,6 @@
 
 from ._meta import INDEX_SCHEMA, SCHEMA, __version__
 from .listing import Listing, disassemble
-from .walk import Caps
+from .walk import DEFAULT_TIME_S, Caps
 
-__all__ = ["INDEX_SCHEMA", "SCHEMA", "Caps", "Listing", "__version__", "disassemble"]
+__all__ = ["DEFAULT_TIME_S", "INDEX_SCHEMA", "SCHEMA", "Caps", "Listing", "__version__", "disassemble"]

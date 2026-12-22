@@ -129,6 +129,28 @@ def test_delay_imports_va_form() -> None:
     assert has(m2, "delay 0", "Delay Import Name Table", "below ImageBase")
 
 
+def test_delay_imports_va_form_name_table_holds_vas() -> None:
+    """A labelled reading of [PE §Attributes]: with RvaBased clear the descriptor's fields "are virtual addresses
+    (pointers) rather than RVAs", and the name table is reached as `pINT->u1.AddressOfData->Name[0]`, a pointer: an
+    entry by name is read as VA - ImageBase too; one by ordinal is as in [PE §Import Lookup Table]. Four such rows,
+    eleven names (as an old toolchain writes them): every name is read, no error. An entry below ImageBase: an
+    error, the entry unread."""
+    base = 0x400000
+    dlls = [(b"a.dll", [b"f1", b"f2", b"f3"]), (b"b.dll", [b"g1", 5, b"g2"]), (b"c.dll", [b"h1", b"h2", b"h3"]),
+            (b"d.dll", [b"k1", b"k2", b"k3"])]  # fmt: skip
+    blob = bytearray(pegen.import_blob(VA, dlls, plus=False, delay=True, rva_based=False, image_base=base))
+    m = with_table(bytes(blob), DELAY, plus=False)
+    assert m["errors"] == [] and m["limits"] == []
+    got = [(d["dll"], [e["name"] or e["ordinal"] for e in d["entries"]]) for d in m["imports"]]
+    assert got == [(dll.decode(), [e if isinstance(e, int) else e.decode() for e in es]) for dll, es in dlls]
+    assert sum(1 for d in m["imports"] for e in d["entries"] if e["name"]) == 11
+    ilt = struct.unpack_from("<I", blob, 16)[0] - base - VA  # row 0's Delay Import Name Table
+    struct.pack_into("<I", blob, ilt, 0x1234)  # its first entry: a VA below ImageBase
+    m2 = with_table(bytes(blob), DELAY, plus=False)
+    assert m2["imports"][0]["entries"][0] == entry() and m2["imports"][0]["entries"][1] == entry("f2", hint=1)
+    assert has(m2, "delay 0: entry 0", "0x1234", "below ImageBase")
+
+
 def test_import_name_cycles_and_eof() -> None:
     """Review Focus 1. [PE §Import Lookup Table]: "The last entry is set to zero (NULL)": a table with no zero word
     before the file ends stops there with an error; a Hint/Name RVA pointing into the lookup table itself is read

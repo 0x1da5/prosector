@@ -211,22 +211,37 @@ def test_section_alignment_below_file_alignment() -> None:
     assert has(m, "SectionAlignment", "smaller than FileAlignment")
 
 
-def test_low_alignment_file_offset_is_rva() -> None:
-    """[PE §Section Data]: SectionAlignment below the page size: "the physical offset for section data is the same
-    as the RVA"; [PE §Optional Header Windows-Specific Fields (Image Only)]: FileAlignment must then match
-    SectionAlignment."""
+def test_low_alignment_section_at_its_rva() -> None:
+    """[PE §Section Data]: with SectionAlignment below the page size "the physical offset for section data is the
+    same as the RVA"; [PE §Optional Header Windows-Specific Fields (Image Only)]: FileAlignment must then match
+    SectionAlignment. A file that keeps both: no error, the section's data at PointerToRawData = its RVA."""
     secs = [{"name": b".t", "data": b"\xc3" * 0x40, "chars": pegen.TEXT}]
     ok = valid(layout(pegen.build(sections=secs, section_alignment=0x200, file_alignment=0x200, low_align_ptrs=True)))
     assert ok["errors"] == []
     va = int(by_id(ok)["sec:0"]["attrs"]["virtual_address"], 16)
-    assert by_id(ok)["sec:0"]["file"]["offset"] == va
+    assert by_id(ok)["sec:0"]["file"]["offset"] == va == mapping(ok, "sec:0")["file"]["offset"]
+
+
+def test_low_alignment_section_elsewhere_is_kept_as_written() -> None:
+    """[PE §Section Data]: "the location of section data in the file must match its location in memory ... the
+    physical offset for section data is the same as the RVA". A file whose PointerToRawData differs breaks that
+    "must": the section is mapped at PointerToRawData as written (as every broken "must"), with an error quoting
+    the rule; the tables inside it are read from there."""
+    exp = pegen.export_blob(0x1000, 1, [0x1000], [(b"f", 0)])
+    secs = [{"name": b".t", "data": exp, "va": 0x1000, "raw_ptr": 0x200, "chars": pegen.RDATA}]
+    m = valid(layout(pegen.build(sections=secs, section_alignment=0x200, file_alignment=0x200,
+                                 dirs={0: (0x1000, len(exp))})))  # fmt: skip
+    assert by_id(m)["sec:0"]["file"]["offset"] == 0x200 == mapping(m, "sec:0")["file"]["offset"]
+    assert has(m, "sec:0", "PointerToRawData 0x200 differs from its RVA 0x1000",
+               "the physical offset for section data is the same as the RVA", "as written")  # fmt: skip
+    assert [e["name"] for e in m["exports"]] == ["f"]
+    assert by_id(m)["dir:export"]["file"] == {"offset": 0x200, "size": len(exp)}
     bad = valid(
         layout(pegen.build(sections=[{**secs[0], "raw_ptr": 0x800}], section_alignment=0x400, file_alignment=0x200))
     )
-    s = by_id(bad)["sec:0"]
-    assert s["file"]["offset"] == int(s["attrs"]["virtual_address"], 16) == 0x400
+    assert by_id(bad)["sec:0"]["file"]["offset"] == 0x800
     assert has(bad, "FileAlignment", "must match SectionAlignment")
-    assert has(bad, "sec:0", "PointerToRawData", "RVA")
+    assert has(bad, "sec:0", "PointerToRawData 0x800", "RVA 0x1000")
 
 
 def test_97_sections_are_listed_with_the_96_note() -> None:

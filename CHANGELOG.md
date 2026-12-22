@@ -12,6 +12,22 @@ and the viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 - The site gets a macOS demo report (a universal file built on a macOS runner), and CI builds it with clang, thins it
   with lipo and checks that each slice's model equals the model of the thinned file.
 
+### Changed
+- The walk now has a default time budget of 20 s in `disasm`, `report`, the app and the disassembler's own command
+  (recorded in `limits[]` as `time_s` when it ends the walk; `--time-budget` still sets another). The Python function
+  `disassemble()` keeps no budget unless given one, so its output stays the same for the same bytes.
+- The walk decodes faster where many paths start right after each other, and keeps less memory per instruction.
+- report: the page has a size budget of 31 MiB. The listing, then the strings, get the bytes the rest of the page
+  leaves; a cut is said in the listing's line and in the strings' `limits` (`strings`).
+
+### Fixed
+- PE: a section of a file with SectionAlignment below the page size whose PointerToRawData differs from its RVA is now
+  shown at PointerToRawData as written, with an error quoting the rule it breaks (it was shown at its RVA).
+- PE: a delay-load table in the old form (RvaBased clear) now reads its name table's entries as virtual addresses
+  too, so their names are shown (a labelled reading of the specification's text for that form).
+- disassembler: a count in `limits[].total` larger than 2^53-1 is clamped to 2^53-1 with an error saying so, as
+  format-inspector does.
+
 ## 0.4.0 (2026-12-18)
 
 ### Added

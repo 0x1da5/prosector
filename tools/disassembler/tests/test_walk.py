@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 import struct
 from pathlib import Path
 
@@ -364,3 +365,46 @@ def test_sections_past_the_layout_cap_are_a_listing_limit() -> None:
 def test_layout_numbers_are_ints_or_lowercase_0x_hex() -> None:
     assert [hexint(v) for v in (16, "0x10", "0xff")] == [16, 16, 255]
     assert [hexint(v) for v in ("10", "-0x10", "+0x10", " 0x10", "0x1_0", "0X10", "0x", None, 1.5)] == [None] * 9
+
+
+def test_a_path_that_starts_where_the_last_ended_reads_on_in_what_was_decoded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`jmp $+2` (EB 00) over and over: every instruction ends its path and queues the next one. The next path reads
+    on in the instructions already decoded past the last one's end, so Capstone is not asked for the same bytes once
+    an instruction; the listing is the same as decoding each path afresh."""
+    from disassembler import _cs
+
+    calls = 0
+    run = _cs.Decoder.run
+
+    def counted(self: _cs.Decoder, code: bytes, address: int) -> object:
+        nonlocal calls
+        calls += 1
+        return run(self, code, address)
+
+    monkeypatch.setattr(_cs.Decoder, "run", counted)
+    n = 4096
+    r = disassemble(build(Spec(code=b"\xeb\x00" * n + b"\xc3")))
+    assert r.model["instructions"] == n + 1 and r.model["conflicts"] == []
+    got = lines(r.tsv)
+    assert [p[4] for p in got] == ["jmp"] * n + ["ret"]
+    assert all(int(p[6], 16) == int(p[1], 16) + 2 for p in got[:n])
+    assert calls < n // 16  # one call a 64-byte chunk at most, not one an instruction
+
+
+def test_a_dense_file_stops_at_its_time_budget_and_says_so() -> None:
+    """A 4 MiB executable segment of `jmp $+2`: the walk stops at the time budget, well before its instruction cap,
+    and says so in `limits`."""
+    t = time.monotonic()
+    m = disassemble(build(Spec(code=b"\xeb\x00" * (2 << 20))), caps=Caps(time_s=1)).model
+    assert time.monotonic() - t < 10
+    assert {"what": "time_s", "shown": 1, "total": None} in m["limits"]
+    assert 0 < m["instructions"] < 2_000_000
+
+
+def test_a_declared_symbol_count_past_2_53_is_clamped() -> None:
+    """A symbol table whose declared size is 2^64-1 declares more symbols than a JSON reader in JavaScript keeps
+    exact: the total in `limits` is clamped to 2^53-1 (as format-inspector clamps its own) and an error says so."""
+    m = disassemble(build(x86_spec(symtab_size=2**64 - 1))).model
+    assert [x["total"] for x in m["limits"] if x["what"] == "symbols"] == [2**53 - 1]
+    assert all(x["total"] is None or x["total"] <= 2**53 - 1 for x in m["limits"])
+    assert any("symbols" in e and "2^53-1" in e and "clamped" in e for e in m["errors"])

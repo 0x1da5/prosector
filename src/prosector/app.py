@@ -21,6 +21,7 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, ClassVar
 
+from disassembler import DEFAULT_TIME_S
 from format_inspector import shown
 
 from .app_pages import ID_RE, home_page, wrapper_page
@@ -52,7 +53,7 @@ class Server(ThreadingHTTPServer):
 
 
 class App:
-    def __init__(self, lines: int | None = None, time_s: float | None = None, port: int = 0) -> None:
+    def __init__(self, lines: int | None = None, time_s: float | None = DEFAULT_TIME_S, port: int = 0) -> None:
         self.lines = lines
         self.time_s = time_s
         self.launch_token = secrets.token_urlsafe(32)
