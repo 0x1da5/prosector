@@ -20,7 +20,20 @@ env:
   NODE_VERSION: "20"
 
 jobs:
+  macho:
+    # the macOS demo is built on a macOS runner (a universal file, x86_64 and arm64) and handed to the build job
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: clang -O2 -arch x86_64 -arch arm64 -o "$RUNNER_TEMP/demo-macho" site/demo.c
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-macho
+          path: ${{ runner.temp }}/demo-macho
+          if-no-files-found: error
+
   build:
+    needs: macho
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -37,7 +50,11 @@ jobs:
       - run: npm run build
       - run: uv sync --locked
       - run: sudo apt-get update && sudo apt-get install -y mingw-w64
-      - run: scripts/site.sh "$RUNNER_TEMP/site"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: demo-macho
+          path: ${{ runner.temp }}/macho
+      - run: MACHO_DEMO="$RUNNER_TEMP/macho/demo-macho" scripts/site.sh "$RUNNER_TEMP/site"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: ${{ runner.temp }}/site
