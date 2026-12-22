@@ -7,7 +7,7 @@ from typing import Any
 
 from . import fat, macho, pe
 from ._meta import MAX_NAME, MAX_SECTION_REGIONS, SCHEMA, SCHEMA_2, SCHEMA_3, __version__
-from ._model import MAX_JSON_INT
+from ._model import MAX_JSON_INT as MAX_JSON_INT  # re-exported: the disassembler clamps with it too
 from ._model import Errors as _Errors
 from ._model import Region
 from ._model import clip as _clip
