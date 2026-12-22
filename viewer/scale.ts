@@ -72,6 +72,14 @@ export const BAND_BUDGET = 300
 const parsed = new Map<string, bigint | null>()
 
 /** Parses a "0x…" model value; null when it is not a number. */
+/** The model's `entry` as an address to mark, or null. A Mach-O model gives one only when `macho.entry_found` says
+ * its LC_MAIN or LC_UNIXTHREAD gave an address (otherwise `entry` is 0x0 and means none); ELF and PE: `entry`. */
+export function entryAddress(model: AnyLayoutModel | null | undefined): bigint | null {
+  if (!model) return null
+  if (model.format === 'macho' && !('macho' in model && model.macho?.entry_found === true)) return null
+  return hex(model.entry)
+}
+
 export function hex(s: string | null | undefined): bigint | null {
   if (typeof s !== 'string') return null
   const hit = parsed.get(s)
@@ -538,7 +546,7 @@ export function layoutBands(model: AnyLayoutModel, heightPx: number, opts: Layou
   // entry: memory position from e_entry; file position through the LOAD whose file-backed bytes contain it
   // No LOAD (e.g. ET_REL, where e_entry 0 means "no entry point") → no marker; likewise an entry of 0 that no
   // LOAD's memory contains.
-  const entry = hex(model.entry)
+  const entry = entryAddress(model)
   let memY: number | null = null
   let fileY: number | null = null
   const inLoad = (e: bigint) =>
@@ -599,7 +607,7 @@ export function spanCount(model: AnyLayoutModel): number {
  */
 export function entryDrawn(model: AnyLayoutModel): boolean {
   // the same tests layoutBands makes, without laying anything out (a crafted model has tens of thousands of regions)
-  const entry = hex(model.entry)
+  const entry = entryAddress(model)
   if (entry === null || !model.mappings.length) return false
   let lo: bigint | null = null
   let hi: bigint | null = null

@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import type { BlockSummary, HexSource, MarkStyle, StripMark, StripModel } from '../../kit'
 import type { StripRegion } from '../../kit/geometry'
 import type { AnyLayoutModel } from '../../model'
-import { hex as big, toHex } from '../../scale'
+import { entryAddress, hex as big, toHex } from '../../scale'
 import { fmtCount } from '../format'
 
 export type MarkKind = 'entry' | 'pick' | 'hit'
@@ -33,7 +33,7 @@ export function regionsOf(layout: AnyLayoutModel | null | undefined): StripRegio
 
 /** The entry point's file offset: its address through the mapping that holds it (both facts); null when none does. */
 export function entryOffset(layout: AnyLayoutModel | null | undefined): number | null {
-  const va = big(layout?.entry)
+  const va = entryAddress(layout)
   if (va === null) return null
   for (const m of layout?.mappings ?? []) {
     const base = big(m.mem.addr)

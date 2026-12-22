@@ -83,7 +83,7 @@ export function machoModel({ machine_name = 'arm64', hostile = '' } = {}): Layou
       { ordinal: null, name: '_other', rva: '0x0', forwarder: '1:_elsewhere', resolver: null, kind: 'regular' },
       { ordinal: null, name: '_picked', rva: hx(TEXT_OFF + 0x40), forwarder: null, resolver: hx(TEXT_OFF + 0x60), kind: 'regular' },
     ],
-    macho: { filetype: 'EXECUTE', flags: ['NOUNDEFS', 'DYLDLINK', 'TWOLEVEL', 'PIE'], cputype: CPU[machine_name] ?? '0x0', cpusubtype: '0x0', header_addr: hx(BASE) },
+    macho: { filetype: 'EXECUTE', flags: ['NOUNDEFS', 'DYLDLINK', 'TWOLEVEL', 'PIE'], cputype: CPU[machine_name] ?? '0x0', cpusubtype: '0x0', header_addr: hx(BASE), entry_command: 'LC_MAIN', entry_found: true },
   }
 }
 

@@ -3,7 +3,7 @@
 // A thin member: __PAGEZERO; __TEXT (__text at 0x3f00 holding a few instructions, __cstring at 0x3f80 holding
 // `hello from <machine>`); __DATA (__data, and __bss as zero fill); __LINKEDIT (symbol and string tables, an export
 // trie); libSystem (two imports), a weak library (one), a flat lookup (one); exports regular, re-exported, thread
-// local and stub-and-resolver. Kinds: thin (arm64), thin-x86_64, fat (x86_64 then arm64, members at 0x4000 and
+// local and stub-and-resolver. Kinds: thin (arm64), thin-noentry (thin with no LC_MAIN), thin-x86_64, fat (x86_64 then arm64, members at 0x4000 and
 // 0xc000), fat-long (its x86_64 member holds 12,031 instructions: past the page's 10,000, the arm64 member's listing is
 // not in the page), fat2 (a member that is not Mach-O, then arm64), fat3 (one not Mach-O, then x86_64 and arm64), hostile (17 members: x86_64, one not Mach-O, one
 // with markup and U+202E in a section, a segment, a library and an export name, then 14 arm64).
@@ -17,7 +17,7 @@ evil = "<b>\\u202e"
 B, TEXT, CSTR, LE = mg.TEXT_ADDR, 0x3F00, 0x3F80, 0x5000
 CODE = {"x86_64": (mg.CPU_X86_64, 3, b"\\x31\\xc0\\xc3\\x90"), "arm64": (mg.CPU_ARM64, 0, b"\\xc0\\x03\\x5f\\xd6")}
 
-def thin(machine, hostile=False, long=False):
+def thin(machine, hostile=False, long=False, main=True):
     g = mg.G()
     cpu, sub, code = CODE[machine]
     at, size = (0x1000, 0x2F00) if long else (TEXT, 0x80)
@@ -50,14 +50,15 @@ def thin(machine, hostile=False, long=False):
         g.dylib("/usr/lib/libmaybe.dylib", mg.LC_LOAD_WEAK_DYLIB),
         g.symtab(LE, 4, stroff, len(strs)),
         g.linkedit(mg.LC_DYLD_EXPORTS_TRIE, trieoff, len(trie)),
-        g.main(TEXT),
-    ]
+    ] + ([g.main(TEXT)] if main else [])
     cstr = f"hello from {machine}\\0".encode()
     return g.file(cmds, cputype=cpu, cpusubtype=sub, size=LE + 0x800,
                   extra=[(at, code), (CSTR, cstr), (LE, syms), (stroff, strs), (trieoff, trie)])
 
 if kind == "thin":
     data = thin("arm64")
+elif kind == "thin-noentry":
+    data = thin("arm64", main=False)
 elif kind == "thin-x86_64":
     data = thin("x86_64")
 elif kind == "fat":

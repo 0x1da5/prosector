@@ -17,7 +17,7 @@ const ROOT = join(__dirname, '..', '..')
 const hasUv = spawnSync('uv', ['--version']).status === 0
 const uv = (...args: string[]) => execFileSync('uv', ['run', '--no-sync', ...args], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] })
 
-type MachoKind = 'thin' | 'thin-x86_64' | 'fat' | 'fat2' | 'fat3' | 'hostile'
+type MachoKind = 'thin' | 'thin-noentry' | 'thin-x86_64' | 'fat' | 'fat2' | 'fat3' | 'hostile'
 
 /** Writes `bytes` (the small ELF when omitted, the PE recipe's `pe` kind, or the Mach-O recipe's `macho` kind) and its
  * report page into a new folder; the page's file:// URL. */
@@ -283,6 +283,7 @@ test.describe('real pages', () => {
     const map = anatomy.locator('#prosector-layout .lm').first()
     for (const column of ['file', 'mem']) await expect(map.locator(`[data-region="seg:1"][data-column="${column}"]`)).toContainText('__TEXT R-X')
     await expect(map.locator('[data-region="seg:0"][data-column="mem"]')).toContainText('__PAGEZERO')
+    await expect(map.locator('.lm-entry')).not.toHaveCount(0) // LC_MAIN gave the entry
     await map.locator('[data-region="sect:1.0"][data-column="file"]').click()
     const detail = anatomy.getByTestId('layout-detail')
     await expect(detail.locator('.lm-detail-name')).toHaveText('__TEXT,__text')
@@ -312,6 +313,16 @@ test.describe('real pages', () => {
     await expect(body.locator('dl.r-facts').first()).toContainText('Mach-O 64-bit little endian, EXECUTE, arm64 (arm64_all), flags DYLDLINK NOUNDEFS PIE TWOLEVEL')
     await view(page, 'Disassembly').click()
     await expect(body.locator('table.r-listing')).toContainText('ret')
+    expect(problems).toEqual([])
+  })
+
+  test('macho-thin with no LC_MAIN or LC_UNIXTHREAD: no entry marker on the map (entry 0x0 is none), the facts say none', async ({ page }) => {
+    const problems = await open(page, machoPage('noentry.macho', 'thin-noentry'))
+    const map = panel(page, 'Anatomy').locator('#prosector-layout .lm').first()
+    await expect(map.locator('[data-region="seg:0"][data-column="mem"]')).toContainText('__PAGEZERO') // mapped at 0
+    await expect(map.locator('.lm-entry')).toHaveCount(0)
+    await tab(page, 'Body').click()
+    await expect(panel(page, 'Body').locator('dl.r-facts').first()).toContainText('none (no LC_MAIN or LC_UNIXTHREAD read)')
     expect(problems).toEqual([])
   })
 

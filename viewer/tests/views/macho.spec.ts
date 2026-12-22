@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { bandLabel, isLoadSegment, layoutBands, regionName } from '../../scale'
+import { bandLabel, entryDrawn, isLoadSegment, layoutBands, regionName } from '../../scale'
 import { firstSlice, inFile, sliceLabels, slicesOf } from '../../slices'
 import { detailFields, MACHO_SECTION_OWN, MACHO_SEGMENT_OWN, PE_OWN } from '../../views/region/fields'
 import { entryOffset, regionsOf } from '../../views/strip/useStripModel'
 import { importRows, ordinalText, tablesOf } from '../../views/tables/importsExportsModel'
+import { exampleModel } from '../../example'
 import { machoModel, SLICE_AT, TEXT_OFF, THIN_SIZE, universalModel } from '../machoModel'
+import { peModel } from '../peModel'
 
 // layout@3 models of a Mach-O file and of a universal file (viewer/tests/machoModel.ts) in the map's maths, the
 // detail's fields, the tables' rows and the members' helpers (pure parts).
@@ -84,4 +86,32 @@ test('a member in the whole file: its offsets moved by its own, ids prefixed, th
   expect(new Set(placed.regions.map((r) => r.id)).size).toBe(placed.regions.length)
   expect(SLICE_AT(1) + THIN_SIZE).toBe(fat.file_size)
   expect(inFile(fat, { ...arm, layout: null })).toBeNull()
+})
+
+test('the entry marker of a Mach-O model needs macho.entry_found: none when no LC_MAIN or LC_UNIXTHREAD gave one', () => {
+  const drawn = (m: Parameters<typeof layoutBands>[0]) => {
+    const e = layoutBands(m, 600).entry
+    return [e.fileY !== null || e.memY !== null, entryDrawn(m), entryOffset(m) !== null]
+  }
+  // found: drawn as before
+  expect(drawn(thin)).toEqual([true, true, true])
+  // the reader's model of a file with neither command: entry 0x0, no entry_region, __PAGEZERO mapped at 0
+  // (the reader maps every segment, __PAGEZERO too: memory 0..4 GiB, no file bytes)
+  const pagezero = { segment: 'seg:0', file: { offset: 0, size: 0 }, mem: { addr: '0x0', size: '0x100000000' }, zero_fill: '0x100000000' }
+  const none = { ...thin, entry: '0x0', entry_region: null, mappings: [pagezero, ...thin.mappings], macho: { ...thin.macho!, entry_command: null, entry_found: false } }
+  expect(drawn(none)).toEqual([false, false, false])
+  expect(drawn({ ...none, macho: thin.macho })).toEqual([true, true, false]) // an entry found at 0 is drawn there
+  // a command that gave no address, even with an entry inside __text: no marker
+  const unfound = { ...thin, macho: { ...thin.macho!, entry_command: 'LC_MAIN' as const, entry_found: false } }
+  expect(drawn(unfound)).toEqual([false, false, false])
+  // a member placed in the whole file follows its own model
+  const fat = universalModel()
+  const [, arm] = slicesOf(fat)
+  expect(drawn(inFile(fat, arm)!)).toEqual([true, true, true])
+  expect(drawn(inFile(fat, { ...arm, layout: none })!)).toEqual([false, false, false])
+  // ELF and PE: unchanged (they have no macho object)
+  expect(drawn(exampleModel)).toEqual([true, true, true])
+  const pe = peModel()
+  expect(layoutBands(pe, 600).entry.memY !== null).toBe(entryDrawn(pe))
+  expect(entryDrawn(pe)).toBe(true)
 })
