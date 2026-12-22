@@ -393,7 +393,20 @@ def test_a_member_with_no_model_keeps_its_reason() -> None:
     m = disassemble(data, model=lm).model
     valid3(m)
     assert m["slices"][1] == {"index": 1, "listing": None, "reason": "a universal file inside a slice is not read"}
-    assert disassemble(data, model=lm, slice=1).model["reason"] == "a universal file inside a slice is not read"
+    with pytest.raises(ValueError, match="slice 1 is not read: a universal file inside a slice is not read"):
+        disassemble(data, model=lm, slice=1)
+
+
+def test_slice_n_walks_the_member_read_alone() -> None:
+    """[fat.h struct fat_arch] "file offset to this object file": `slice=N` walks member N as a separate file, with
+    the model of its bytes alone (its own table-text budget), so an earlier member that spends the container's shared
+    budget does not take member N's exports, and their walk roots, away."""
+    small = thin(cputype=CPU_ARM64, cpusubtype=0, isa=A64, trie=mg.trie({"_g": mg.regular(0x1010)}))
+    data = mg.universal([thin(trie=mg.wide_trie()), small])
+    assert layout(data)["slices"][1]["layout"]["exports"] == []  # the container's shared budget is spent
+    r, alone = disassemble(data, slice=1), disassemble(small)
+    assert (r.model, r.tsv, r.index) == (alone.model, alone.tsv, alone.index)
+    assert (hex(T + 0x1010), "export", "_g") in roots(r.model)
 
 
 def test_hostile_container_parts_give_no_exception() -> None:
@@ -405,7 +418,7 @@ def test_hostile_container_parts_give_no_exception() -> None:
 
 def test_cli_slice_and_universal_outputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                          capsys: pytest.CaptureFixture[str]) -> None:  # fmt: skip
-    """`--slice N` prints member N's listing; on a thin file or out of range, exit 2; `--tsv`/`--idx` on a universal
+    """`--slice N` prints member N's listing; on a thin file, out of range or a member not read, exit 2; `--tsv`/`--idx` on a universal
     file need `--slice`, refused before any walk."""
     data, _, members = universal()
     fat, one = tmp_path / "fat", tmp_path / "one"
@@ -420,6 +433,10 @@ def test_cli_slice_and_universal_outputs(tmp_path: Path, monkeypatch: pytest.Mon
     assert "slice 2" in capsys.readouterr().err
     assert main(["listing", str(one), "--slice", "0"]) == 2
     assert "universal" in capsys.readouterr().err
+    unread = tmp_path / "unread"
+    unread.write_bytes(mg.universal([members[0], b"\0" * 64]))
+    assert main(["listing", str(unread), "--slice", "1"]) == 2
+    assert capsys.readouterr() == ("", "disassembler: slice 1 is not read: the member does not start with a Mach-O header\n")
 
     def no_walk(*_a: Any, **_k: Any) -> Any:
         raise AssertionError("walked")

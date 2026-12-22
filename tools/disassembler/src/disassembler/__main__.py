@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         result = disassemble(data, model=lm, caps=Caps(time_s=args.time_budget), slice=args.slice)
-    except ValueError as e:  # no member N, or not a universal file
+    except ValueError as e:  # no member N, member N not read, or not a universal file
         print(f"disassembler: {e}", file=sys.stderr)
         return 2
     idx = json.dumps(result.index, sort_keys=True) + "\n"

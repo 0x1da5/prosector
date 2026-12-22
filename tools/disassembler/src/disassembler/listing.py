@@ -86,7 +86,8 @@ def disassemble(
     """The listing of `data`. `model` is its format-inspector layout model (computed with `schema` when not given).
     The listing's schema follows the model's: a layout@3 model gives listing@3, a layout@2 model listing@2, any other
     listing@1. A universal file gives a container listing holding one listing per member; `slice=N` gives member N's
-    listing instead, and raises ValueError when there is no member N or the file is not universal. Never raises on
+    listing instead (member N walked as a separate file, with the model of its bytes alone), and raises ValueError
+    when there is no member N, member N is not read, or the file is not universal. Never raises on
     hostile input: problems go to `errors` / `limits`, and a file it cannot walk says why in `reason`."""
     caps = caps or walk.Caps()
     lm = layout(data, schema) if model is None else model
@@ -97,9 +98,10 @@ def disassemble(
     return _thin(data, lm, caps)
 
 
-def _member(data: bytes, item: Any, caps: walk.Caps) -> tuple[Listing | None, str | None]:
+def _member(data: bytes, item: Any, caps: walk.Caps, alone: bool = False) -> tuple[Listing | None, str | None]:
     """[fat.h struct fat_arch]: the listing of the member at offset/size, walked on its own bytes with its own model
-    (offsets from its first byte, design Ruling 8); None and why when it has no model."""
+    (offsets from its first byte, design Ruling 8); None and why when it has no model. `alone`: the model is that of
+    the member's bytes read as a separate file (its own table-text budget), not the container's."""
     d = cast("dict[str, Any]", item) if isinstance(item, dict) else {}
     lay, why = d.get("layout"), d.get("reason")
     reason = why if isinstance(why, str) else None
@@ -108,7 +110,8 @@ def _member(data: bytes, item: Any, caps: walk.Caps) -> tuple[Listing | None, st
     off, size = hexint(d.get("offset")), hexint(d.get("size"))
     if off is None or size is None or off < 0 or size < 0:
         return None, reason or "the member's offset or size is not a number"
-    return _thin(data[off : off + size], cast("dict[str, Any]", lay), caps), reason
+    member = data[off : off + size]
+    return _thin(member, layout(member) if alone else cast("dict[str, Any]", lay), caps), reason
 
 
 # Ruling W: the caps a universal listing shares across its members (each member gets what the earlier ones left)
@@ -125,7 +128,7 @@ def _used(r: Listing) -> dict[str, int]:
 
 def _universal(data: bytes, lm: dict[str, Any], caps: walk.Caps, n: int | None) -> Listing:
     """A universal file: the container listing (no roots or blocks of its own; `slices`, one listing per member), or
-    member `n`'s listing. The members share one set of caps and one deadline (Ruling W)."""
+    member `n`'s listing (read alone). The members share one set of caps and one deadline (Ruling W)."""
     sid = _sid(lm)
     raw = lm.get("slices")
     items = cast("list[Any]", raw) if isinstance(raw, list) else []
@@ -139,12 +142,10 @@ def _universal(data: bytes, lm: dict[str, Any], caps: walk.Caps, n: int | None) 
         if not 0 <= n < len(items):
             members = total if isinstance(total, int) else len(items)
             raise ValueError(f"slice {n} is out of range: {len(items)} of {members} members read")
-        got, reason = _member(data, items[n], caps)
-        if got is not None:
-            return got
-        out = _base(None, sid)
-        out["reason"] = reason
-        return Listing(out, b"", _empty_index())
+        got, reason = _member(data, items[n], caps, alone=True)
+        if got is None:
+            raise ValueError(f"slice {n} is not read: {reason or 'no reason given'}")
+        return got
     out = _base("macho-fat", sid)
     for x in capped[:1]:
         out["limits"].append({"what": "slices", "shown": x["shown"], "total": total})
