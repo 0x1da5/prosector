@@ -3,7 +3,7 @@
 One version for the whole repository (the Python packages format-inspector, disassembler, content-reader and prosector,
 and the viewer); the tag is `v<version>`. Schema changes follow `CONTRACT.md`.
 
-## Unreleased
+## 0.5.0 (2026-12-22)
 
 ### Added
 - Mach-O and universal (fat) file support: `format-inspector/layout@3` and `disassembler/listing@3`, with `--slice N` on

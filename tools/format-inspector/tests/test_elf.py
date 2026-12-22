@@ -112,5 +112,5 @@ def test_parse_header_values() -> None:
 
 def test_package_exports() -> None:
     assert format_inspector.SCHEMA == "format-inspector/layout@1"
-    assert __version__ == "0.4.0"
-    assert layout(tl.static_exec())["parser"] == {"name": "format-inspector", "version": "0.4.0"}
+    assert __version__ == "0.5.0"
+    assert layout(tl.static_exec())["parser"] == {"name": "format-inspector", "version": "0.5.0"}

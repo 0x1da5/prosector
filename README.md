@@ -183,7 +183,7 @@ It is not on npm. A project that hosts it installs this repository at a release 
 files are the viewer's sources) and imports `prosector/viewer`:
 
 ```
-npm install --save-exact "github:0x1da5/prosector#v0.4.0"
+npm install --save-exact "github:0x1da5/prosector#v0.5.0"
 ```
 
 Theming: the map reads only `--lm-*` CSS variables, each defaulting to a host token of the same name and then to its
