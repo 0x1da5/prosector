@@ -149,12 +149,16 @@ _STATES: dict[int, dict[int, tuple[str, int, int, str]]] = {
     CPU_TYPE_X86_64: {4: _X86_64},  # x86_THREAD_STATE64
     CPU_TYPE_ARM: {9: _ARM_32},  # ARM_THREAD_STATE32
     CPU_TYPE_ARM64: {6: _ARM_64},  # ARM_THREAD_STATE64
-    CPU_TYPE_ARM64_32: {6: _ARM_64},  # machine.h: "64-bit hardware with 32-bit types"
-}
+}  # CPU_TYPE_ARM64_32: the headers do not say which state it uses, so no PC is read (Ruling Q)
 # flavors whose state is a header (flavor, count) and then the state it names: [i386-thread_status.h
 # x86_THREAD_STATE (7), struct x86_thread_state], [arm-thread_status.h ARM_THREAD_STATE (1), struct
 # arm_unified_thread_state]
-_HDR_FLAVOR = {CPU_TYPE_X86: 7, CPU_TYPE_X86_64: 7, CPU_TYPE_ARM: 1, CPU_TYPE_ARM64: 1, CPU_TYPE_ARM64_32: 1}
+_HDR_FLAVOR = {CPU_TYPE_X86: 7, CPU_TYPE_X86_64: 7, CPU_TYPE_ARM: 1, CPU_TYPE_ARM64: 1}
+_HDR_NAMES = {7: "x86_THREAD_STATE", 1: "ARM_THREAD_STATE"}
+# [arm-thread_status.h ARM_THREAD_STATE_COUNT]: sizeof(arm_thread_state_t)/4 = 17, the plain 32-bit state, against
+# [arm-thread_status.h ARM_UNIFIED_THREAD_STATE_COUNT], the header form: on CPU_TYPE_ARM, flavor 1 with count 17 is
+# the plain _STRUCT_ARM_THREAD_STATE
+ARM_THREAD_STATE_COUNT = 17
 
 Note = list[str]
 
@@ -253,6 +257,7 @@ class Dysymtab:
 class DyldInfo:
     """[loader.h struct dyld_info_command]."""
 
+    cmd: int  # LC_DYLD_INFO or LC_DYLD_INFO_ONLY
     rebase_off: int
     rebase_size: int
     bind_off: int
@@ -424,10 +429,14 @@ def lc_str(data: bytes, c: Command, offset: int) -> str | None:
 def _pc(h_cpu: int, e: str, data: bytes, flavor: int, count: int, at: int, end: int) -> tuple[int | None, str | None]:
     """The PC of one thread state when it is the CPU type's, and why not when its count is too small."""
     table = _STATES.get(h_cpu, {})
+    if h_cpu == CPU_TYPE_ARM and flavor == 1 and count == ARM_THREAD_STATE_COUNT:
+        fmt, off, _, _ = _ARM_32
+        return struct.unpack_from(e + fmt, data, at + off)[0], None
     if flavor == _HDR_FLAVOR.get(h_cpu) and flavor not in table:
         # the state is a header (flavor, count) and the state it names
         if count < 2 or at + 8 > end:
-            return None, None
+            name = _HDR_NAMES[flavor]
+            return None, f"{name} count {count} is smaller than its state header (2)"
         flavor, count = struct.unpack_from(e + "II", data, at)
         at += 8
         if at + 4 * count > end:
@@ -549,7 +558,7 @@ def parse(data: bytes) -> MachO | str:
         elif cmd == LC_DYSYMTAB:
             dysymtabs.append(Dysymtab(*struct.unpack_from(e + "18I", data, at)))
         elif cmd in (LC_DYLD_INFO, LC_DYLD_INFO_ONLY):
-            dyld_infos.append(DyldInfo(*struct.unpack_from(e + "10I", data, at)))
+            dyld_infos.append(DyldInfo(cmd, *struct.unpack_from(e + "10I", data, at)))
         elif cmd in _LINKEDIT:
             linkedit.append(LinkeditData(cmd, *struct.unpack_from(e + "II", data, at)))
         elif cmd in (LC_ENCRYPTION_INFO, LC_ENCRYPTION_INFO_64):
@@ -606,7 +615,7 @@ def parse(data: bytes) -> MachO | str:
 
 
 def _perms(prot: int) -> str:
-    """VM_PROT_READ 1, VM_PROT_WRITE 2, VM_PROT_EXECUTE 4 (mach/vm_prot.h, which loader.h includes for vm_prot_t)."""
+    """[vm_prot.h VM_PROT_READ, VM_PROT_WRITE, VM_PROT_EXECUTE]: 1, 2, 4."""
     return ("R" if prot & 1 else "-") + ("W" if prot & 2 else "-") + ("X" if prot & 4 else "-")
 
 
@@ -620,15 +629,15 @@ def _ranges(h: MachO) -> list[tuple[str, int, int, int, int | None]]:
             ("strtab", LC_SYMTAB, s.stroff, s.strsize, None),
         ]
     for d in h.dysymtabs:
-        # [loader.h struct dysymtab_command]: "An indirect symbol table entry is simply a 32bit index"; relocation
-        # entries are reloc.h's struct relocation_info, 8 bytes (r_address, then a 32-bit word of bit fields)
+        # [loader.h struct dysymtab_command]: "An indirect symbol table entry is simply a 32bit index"; [reloc.h
+        # struct relocation_info]: 8 bytes (int32_t r_address, then a 32-bit word of bit fields)
         out += [
             ("indirect_symbols", LC_DYSYMTAB, d.indirectsymoff, 4 * d.nindirectsyms, d.nindirectsyms),
             ("ext_relocs", LC_DYSYMTAB, d.extreloff, 8 * d.nextrel, d.nextrel),
             ("loc_relocs", LC_DYSYMTAB, d.locreloff, 8 * d.nlocrel, d.nlocrel),
         ]
     for d in h.dyld_infos:  # [loader.h struct dyld_info_command]
-        c = LC_DYLD_INFO_ONLY
+        c = d.cmd
         out += [("rebase", c, d.rebase_off, d.rebase_size, None), ("bind", c, d.bind_off, d.bind_size, None),
                 ("weak_bind", c, d.weak_bind_off, d.weak_bind_size, None),
                 ("lazy_bind", c, d.lazy_bind_off, d.lazy_bind_size, None),
@@ -790,7 +799,9 @@ def layout_thin(data: bytes, budget: Budget) -> dict[str, Any]:
         limits.append({"what": "fileset_entries", "shown": MAX_DATA_REGIONS, "total": len(h.filesets)})
     for i, fe in enumerate(h.filesets[:MAX_DATA_REGIONS]):
         fid = f"fse:{i}"
-        attrs = {"vmaddr": hexs(fe.vmaddr), "fileoff": hexs(fe.fileoff)}
+        # fileset_entry_command states no size: the extent shown is prosector's choice, the member's own header
+        attrs = {"vmaddr": hexs(fe.vmaddr), "fileoff": hexs(fe.fileoff),
+                 "extent": "the member's mach header and load commands (fileset_entry_command states no size)"}  # fmt: skip
         f = mem = None
         if fe.fileoff >= fsize:
             errs.add(f"{fid}: fileoff 0x{fe.fileoff:x} is past the end of the file")

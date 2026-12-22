@@ -449,7 +449,11 @@ def test_fileset_entries_listed() -> None:
     f = r["fse:0"]
     assert (f["kind"], f["name"]) == ("fileset_entry", "com.example.one")
     assert f["file"] == {"offset": 0x1000, "size": len(member)}
-    assert f["attrs"] == {"vmaddr": "0x8000", "fileoff": "0x1000"}
+    assert f["attrs"] == {
+        "vmaddr": "0x8000",
+        "fileoff": "0x1000",
+        "extent": "the member's mach header and load commands (fileset_entry_command states no size)",
+    }
     assert r["fse:1"]["file"] is None and has(m, "fse:1", "end of the file")
 
 
@@ -577,3 +581,37 @@ def test_thread_state_count_stops() -> None:
     m = valid(layout(g.file([g.thread([(5, b"")] * 70_000)] * 2)))
     assert {"what": "thread_states", "shown": 16, "total": 16 + 65_536} in m["limits"]
     assert has(m, "count stopped")
+
+
+def test_arm_thread_state_plain_and_unified() -> None:
+    """[arm-thread_status.h ARM_THREAD_STATE_COUNT, ARM_UNIFIED_THREAD_STATE_COUNT]: on CPU_TYPE_ARM, flavor 1 with
+    count ARM_THREAD_STATE_COUNT (17) is the plain _STRUCT_ARM_THREAD_STATE; another count is the header form."""
+    g = mg.G(32)
+    m = _thread_file(g, mg.CPU_ARM, [(mg.ARM_THREAD_STATE, g.arm32(0x1810))], sub=9)
+    assert (m["entry"], m["entry_region"]) == ("0x1810", "sect:0.0") and m["errors"] == []
+    m = _thread_file(g, mg.CPU_ARM, [(mg.ARM_THREAD_STATE, g.hdr_state(mg.ARM_THREAD_STATE32, g.arm32(0x1814)))], sub=9)
+    assert m["entry"] == "0x1814"
+
+
+def test_arm64_32_thread_state_gives_no_pc() -> None:
+    """Ruling Q: the headers do not say which thread state CPU_TYPE_ARM64_32 uses [machine.h CPU_TYPE_ARM64_32]; no
+    PC is read and the entry error names the CPU type."""
+    g = mg.G(32)
+    m = _thread_file(g, mg.CPU_ARM64_32, [(mg.ARM_THREAD_STATE64, mg.G().arm64(0x1840))], sub=1)
+    assert m["entry"] == "0x0" and has(m, "no thread state of CPU type arm64_32 gives a PC")
+
+
+def test_header_form_count_too_small() -> None:
+    """[i386-thread_status.h struct x86_state_hdr]: a header-form state whose count cannot hold the header."""
+    g = mg.G()
+    m = _thread_file(g, mg.CPU_X86_64, [(mg.X86_THREAD_STATE, g.pack("I", 4))])
+    assert m["entry"] == "0x0" and has(m, "x86_THREAD_STATE count 1", "header")
+
+
+def test_dyld_info_and_dyld_info_only_named() -> None:
+    """[loader.h LC_DYLD_INFO, LC_DYLD_INFO_ONLY]: both use struct dyld_info_command; each region names its own."""
+    g = mg.G()
+    for cmd, name in ((0x22, "LC_DYLD_INFO"), (mg.LC_DYLD_INFO_ONLY, "LC_DYLD_INFO_ONLY")):
+        c = g.cmd(cmd, g.pack("10I", 0x4000, 8, *([0] * 8)))
+        m = valid(layout(mg.minimal(more=[c])))
+        assert by_id(m)["le:rebase"]["attrs"]["cmd"] == name
