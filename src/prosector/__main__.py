@@ -19,7 +19,7 @@ from collections.abc import Iterable
 import disassembler.__main__ as disassembler_cli
 import format_inspector.__main__ as format_inspector_cli
 from content_reader import hashes
-from disassembler import Caps, disassemble
+from disassembler import DEFAULT_TIME_S, Caps, disassemble
 from format_inspector import layout, read_file, shown
 
 from . import __version__
@@ -33,6 +33,7 @@ def _interrupt(signum: int, frame: object) -> None:
     raise KeyboardInterrupt  # SIGTERM and SIGHUP end the app like Ctrl-C: the window and the private folder go too
 
 
+TIME_HELP = f"seconds the walk may take (above 0; default {DEFAULT_TIME_S:g})"
 NEVER_RUN = "It reads the file's bytes; it never runs, loads or emulates them."
 
 
@@ -102,26 +103,20 @@ def _parser() -> argparse.ArgumentParser:
     )
     dp.add_argument("--tsv", help="with --json: write the instruction listing here")
     dp.add_argument("--idx", help="with --json: write the listing index (JSON) here")
-    dp.add_argument(
-        "--time-budget", type=disassembler_cli.seconds, default=None, help="seconds the walk may take (above 0)"
-    )
+    dp.add_argument("--time-budget", type=disassembler_cli.seconds, default=DEFAULT_TIME_S, help=TIME_HELP)
     rp = sub.add_parser("report", help="one self-contained HTML page: the layout map and the disassembly")
     rp.add_argument("path")
     rp.add_argument("-o", "--output", required=True, help="the HTML file to write")
     rp.add_argument(
         "--lines", type=_lines, default=None, help="instructions listed on the page (0 or more, default 10,000)"
     )
-    rp.add_argument(
-        "--time-budget", type=disassembler_cli.seconds, default=None, help="seconds the walk may take (above 0)"
-    )
+    rp.add_argument("--time-budget", type=disassembler_cli.seconds, default=DEFAULT_TIME_S, help=TIME_HELP)
     app = sub.add_parser("app", help="a window that shows the report page for any file dropped on it")
     app.add_argument("--port", type=int, default=0, help="the port on 127.0.0.1 (default: any free one)")
     app.add_argument("--no-browser", action="store_true", help="print the launch page's path instead of opening it")
     app.add_argument("--browser", choices=("auto", "app", "default"), default="auto", help="which window to open")
     app.add_argument("--lines", type=_lines, default=None, help="instructions listed on a page (default 10,000)")
-    app.add_argument(
-        "--time-budget", type=disassembler_cli.seconds, default=None, help="seconds the walk may take (above 0)"
-    )
+    app.add_argument("--time-budget", type=disassembler_cli.seconds, default=DEFAULT_TIME_S, help=TIME_HELP)
     di = sub.add_parser("desktop-install", help="add prosector to the applications menu (this user only)")
     di.add_argument("--uninstall", action="store_true", help="remove the menu entry and icon")
     return ap
@@ -242,8 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "disasm":
         if args.json:
             extra = [f"--{k}={v}" for k, v in (("tsv", args.tsv), ("idx", args.idx), ("schema", args.schema)) if v]
-            if args.time_budget is not None:
-                extra.append(f"--time-budget={args.time_budget}")
+            extra.append(f"--time-budget={args.time_budget}")
             return disassembler_cli.main(["listing", *extra, "--", args.path])
         if args.tsv or args.idx:
             print("prosector: --tsv and --idx go with --json", file=sys.stderr)

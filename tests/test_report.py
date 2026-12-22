@@ -242,3 +242,41 @@ def test_the_page_of_a_pe_with_long_shared_names_stays_bounded() -> None:
     p = rep.report(data, "big.dll")
     assert len(p.encode()) < 20 << 20
     assert any(x["what"] == "table_text" for x in _json_el(p, "layout")["limits"])
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_a_page_of_escaped_strings_stays_under_32_mib_and_says_the_cut() -> None:
+    """Runs of `<` are 6 bytes each in the page's JSON (a \\u escape): 8 MiB of them would make a page of 55 MB. The
+    strings get the bytes the rest of the page leaves; the cut is said as the strings cap is, so the viewer and the
+    notes say where the kept strings end."""
+    data = (b"<" * 4096 + b"\0") * 2048
+    p = rep.report(data, "lt.bin")
+    assert len(p.encode()) <= rep.PAGE_BYTES < 32 << 20
+    s = _json_el(p, "strings")
+    cut = [lim for lim in s["limits"] if lim["what"] == "strings"]
+    assert cut == [{"what": "strings", "shown": len(s["strings"]), "total": None}] and 0 < len(s["strings"]) < 2048
+    assert "strings:" in html.unescape(p)
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_the_listing_gets_only_the_bytes_the_page_has_left(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A page asked for every instruction lists only those that fit in its byte budget, and says how many it shows."""
+    data = build(Spec(code=b"\x90" * 2000 + b"\xc3"))
+    monkeypatch.setattr(rep, "PAGE_BYTES", len(rep.report(data, "a.elf", lines=0).encode()) + 1024 + 5000)
+    p = rep.report(data, "a.elf", lines=1_000_000)
+    assert len(p.encode()) <= rep.PAGE_BYTES
+    shown = int(re.search(r"The first (\d+) of 2,001 decoded instructions", p).group(1))  # type: ignore[union-attr]
+    assert 0 < shown < 2001 and p.count("<tr><td>") == shown
+
+
+@pytest.mark.usefixtures("stub_bundle")
+def test_the_walk_and_the_strings_have_a_default_time_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`report` (and so the app, which calls it) gives the walk and the strings 20 s unless told otherwise."""
+    seen: list[object] = []
+    walk = rep.disassemble
+    monkeypatch.setattr(rep, "disassemble", lambda d, m, c: seen.append(c.time_s) or walk(d, m, c))  # type: ignore[func-returns-value]
+    strs = rep.strings
+    monkeypatch.setattr(rep, "strings", lambda d, t: seen.append(t) or strs(d, t))  # type: ignore[func-returns-value]
+    page()
+    page(time_s=3.0)
+    assert seen == [20.0, 20.0, 3.0, 3.0]

@@ -156,7 +156,8 @@ def import_blob(
     """Section data at RVA `va` holding the directory table first ([PE §Import Directory Table], 20 bytes a DLL; or
     with `delay` [PE §The Delay-Load Directory Table], 32 bytes), a zero entry, then per DLL its lookup (name) table
     and address table, the hint/name entries and the DLL names. A delay table with `rva_based` False writes its
-    address fields as VAs (ImageBase + RVA) and leaves Attributes bit 0 clear [PE §Attributes]."""
+    address fields and its name-table entries by name as VAs (ImageBase + RVA) and leaves Attributes bit 0 clear
+    [PE §Attributes]."""
     row = 32 if delay else 20
     w = 8 if plus else 4
     pos = row * (len(dlls) + 1)
@@ -188,7 +189,7 @@ def import_blob(
     out += bytes(row)
     it = iter(name_rvas)
     for _, entries in dlls:
-        mine = [next(it) for e in entries if isinstance(e, bytes)]
+        mine = [a(next(it)) for e in entries if isinstance(e, bytes)]
         t = _lookup(entries, mine, plus)
         out += t + t
     return bytes(out + hn + tail)

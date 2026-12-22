@@ -8,6 +8,7 @@ from typing import Any, cast
 from format_inspector import SCHEMA_2 as LAYOUT_2
 from format_inspector import SCHEMA_3 as LAYOUT_3
 from format_inspector import layout
+from format_inspector.layout import MAX_JSON_INT
 
 from . import _cs, roots, walk
 from ._model import hexint
@@ -167,17 +168,19 @@ def disassemble(
     prev_vend = -1
     prev_thumb = False
     for n, o in enumerate(order):
-        ln = res.lines[o]
+        text = res.lines[o]
+        _, v, k, _ = text.split("\t", 3)
+        vaddr, size, thumb = int(v, 16), int(k), o in res.thumb
         if n % INDEX_EVERY == 0:
             points.append([pos, o])
-        text_parts.append(ln.text)
-        pos += len(ln.text) if ln.text.isascii() else len(ln.text.encode())
-        if spans and o == prev_end and ln.vaddr == prev_vend and ln.thumb == prev_thumb and o not in res.starts:
-            spans[-1][2] += ln.size
+        text_parts.append(text)
+        pos += len(text) if text.isascii() else len(text.encode())
+        if spans and o == prev_end and vaddr == prev_vend and thumb == prev_thumb and o not in res.starts:
+            spans[-1][2] += size
             spans[-1][3] += 1
         else:
-            spans.append([o, ln.vaddr, ln.size, 1, ln.thumb])
-        prev_end, prev_vend, prev_thumb = o + ln.size, ln.vaddr + ln.size, ln.thumb
+            spans.append([o, vaddr, size, 1, thumb])
+        prev_end, prev_vend, prev_thumb = o + size, vaddr + size, thumb
 
     gaps: list[dict[str, int]] = []
     gap_total = 0
@@ -219,6 +222,10 @@ def disassemble(
     walked = sum(sp[2] for sp in spans)
     tsv = "".join(text_parts).encode()
     del text_parts
+    for lim in limits:  # a declared count can pass what a JSON reader keeps exact
+        if isinstance(lim["total"], int) and lim["total"] > MAX_JSON_INT:
+            errors.append(f"{lim['what']}: the declared total is larger than 2^53-1; clamped")
+            lim["total"] = MAX_JSON_INT
     if len(errors) > MAX_ERRORS:
         errors = [*errors[:MAX_ERRORS], f"{len(errors) - MAX_ERRORS} more errors not listed"]
     out.update(

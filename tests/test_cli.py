@@ -359,3 +359,36 @@ def test_table_text_shows_an_unnamed_import_and_an_empty_forwarder() -> None:
     assert "#None" not in out and "a.dll -" in " ".join(out.split())
     w = " ".join(out.split())
     assert '1 f 0x1 forwarded to ""' in w and "2 - 0x2 -" in w
+
+
+def test_every_command_that_walks_has_a_default_time_budget(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`disasm` (text and --json, and the disassembler's own command) and `report` give the walk 20 s by default;
+    `--time-budget` overrides it; the app keeps 20 s for every page it makes."""
+    import prosector.__main__ as cli
+    import prosector.report as rep
+    from prosector.app import App
+
+    seen: list[float | None] = []
+
+    def spy(real: object) -> object:
+        def f(data: bytes, *a: object, caps: object = None, **kw: object) -> object:
+            c = caps if caps is not None else a[1]
+            seen.append(c.time_s)  # type: ignore[attr-defined]
+            return real(data, *a, caps=caps, **kw) if caps is not None else real(data, *a, **kw)  # type: ignore[operator]
+
+        return f
+
+    monkeypatch.setattr(cli, "disassemble", spy(cli.disassemble))
+    monkeypatch.setattr(disassembler_cli, "disassemble", spy(getattr(disassembler_cli, "disassemble")))
+    monkeypatch.setattr(rep, "disassemble", spy(rep.disassemble))
+    monkeypatch.setattr(rep, "bundle", lambda: ("window.ok=1", ".x{}"))
+    p = elf(tmp_path)
+    for argv in (["disasm", str(p)], ["disasm", "--json", str(p)], ["report", str(p), "-o", str(tmp_path / "r.html")]):
+        assert main(argv) == 0
+    assert disassembler_cli.main(["listing", str(p)]) == 0
+    assert main(["disasm", "--time-budget", "3", str(p)]) == 0
+    capsys.readouterr()
+    assert seen == [20.0, 20.0, 20.0, 20.0, 3.0]
+    assert App.__init__.__defaults__ is not None and 20.0 in App.__init__.__defaults__

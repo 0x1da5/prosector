@@ -14,7 +14,7 @@ from format_inspector import read_file, shown
 
 from ._meta import __version__
 from .listing import disassemble
-from .walk import Caps
+from .walk import DEFAULT_TIME_S, Caps
 
 
 def seconds(text: str) -> float:
@@ -51,7 +51,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     lp.add_argument("--tsv", help="write the instruction listing here")
     lp.add_argument("--idx", help="write the listing index (JSON) here")
-    lp.add_argument("--time-budget", type=seconds, default=None, help="seconds the walk may take (above 0)")
+    lp.add_argument(
+        "--time-budget",
+        type=seconds,
+        default=DEFAULT_TIME_S,
+        help=f"seconds the walk may take (above 0; default {DEFAULT_TIME_S:g})",
+    )
     args = ap.parse_args(argv)
     for out in (args.tsv, args.idx):
         if out and same_file(out, args.path):
