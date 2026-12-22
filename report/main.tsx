@@ -1,15 +1,18 @@
 // The report page's script: two tabs over the data the page carries as JSON (report.py writes the markup). Anatomy: the
-// layout map and its key, the regions (and a PE's Imports | Exports), the selected region's fields and the hex view at
-// its bytes. Body: the digests, then (beside the facts report.py wrote) the views Strings, Hex and Disassembly (the
-// listing report.py wrote). Built into one file the Python package embeds (`npm run build`, vite.config.mjs); the page
-// never loads anything else.
-import { useMemo, useState, useSyncExternalStore, type JSX } from 'react'
+// layout map and its key, the regions (and a PE's or a Mach-O file's Imports | Exports), the selected region's fields
+// and the hex view at its bytes. Body: the digests, then (beside the facts report.py wrote) the views Strings, Hex and
+// Disassembly (the listing report.py wrote). A universal file: the member switch above the tabs; Anatomy shows the
+// container's map, then the chosen member's; of the markup report.py wrote, an element with `data-slice="<index>"`
+// shows only while that member is chosen (its facts, its listing). Built into one file the Python package embeds (`npm
+// run build`, vite.config.mjs); the page never loads anything else.
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import type { HashesData, StringsData } from '../viewer/content'
 import type { HexSource } from '../viewer/kit'
 import { LayoutKey, LayoutMap, type LayoutKeyInfo } from '../viewer/LayoutMap'
-import type { AnyLayoutModel } from '../viewer/model'
+import type { AnyLayoutModel, Slice3 } from '../viewer/model'
+import { firstSlice, inFile, sliceLabels, slicesOf } from '../viewer/slices'
 import { HashesCard, HexExplorer, ImportsExports, RegionDetail, RegionsTable, Strings } from '../viewer/views'
 import { ownerOf } from '../viewer/views/strings/stringsModel'
 import './page.css'
@@ -143,38 +146,138 @@ function pageSource(id: string, held: Uint8Array, size: number, proxy: FrameProx
 
 // ---- the page
 
-type Data = { model: AnyLayoutModel; hashes: HashesData; strings: StringsData; held: Uint8Array }
-type Slots = { hashes: Element; strings: Element; hex: Element }
+/** `walked`: the members whose listing the walk decoded (report.py marks them `data-walk="1"`). */
+type Data = { model: AnyLayoutModel; hashes: HashesData; strings: StringsData; held: Uint8Array; walked: ReadonlySet<number> }
+type Slots = { hashes: Element; strings: Element; hex: Element; slices: Element | null }
 
-function Page({ data, slots, proxy, showView }: { data: Data; slots: Slots; proxy: FrameProxy; showView: (v: string) => void }): JSX.Element {
-  const { model, hashes, strings, held } = data
-  const size = hashes.file_size
-  const [selected, setSelected] = useState<string | null>(null)
-  const [opened, setOpened] = useState<number | undefined>(undefined)
-  const proxied = useSyncExternalStore(proxy.subscribe, proxy.available)
-  const source = useMemo(() => pageSource(`page:${hashes.sha256}`, held, size, proxied ? proxy : null), [hashes.sha256, held, size, proxied, proxy])
-  const region = selected === null ? undefined : model.regions.find((r) => r.id === selected)
-  const regions = useMemo(() => model.regions.filter((r) => r.file?.size), [model])
-  /** A string's offset: its region selected, the Hex view shown there. */
-  const open = (off: number) => {
-    setSelected(ownerOf(regions, off)?.id ?? null)
-    setOpened(off)
-    showView('hex')
+/** The member switch of a universal file: tabs by the ARIA pattern (a click chooses; the arrow keys, Home and End move
+ * and choose), one per member, named by its machine; it drives both panels. */
+function SliceSwitch({ slices, pick, onPick }: { slices: Slice3[]; pick: number | null; onPick: (i: number) => void }): JSX.Element {
+  const labels = sliceLabels(slices)
+  const refs = useRef<(HTMLButtonElement | null)[]>([])
+  const onKey = (e: KeyboardEvent) => {
+    const i = slices.findIndex((s) => s.index === pick)
+    const to = ({ ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: slices.length - 1 } as Record<string, number>)[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    const j = (to + slices.length) % slices.length
+    onPick(slices[j].index)
+    refs.current[j]?.focus()
   }
   return (
+    <div className="r-slices" role="tablist" aria-label="members of this universal file" onKeyDown={onKey} data-testid="slice-switch">
+      {slices.map((s, j) => (
+        <button
+          key={s.index}
+          ref={(b) => void (refs.current[j] = b)}
+          type="button"
+          role="tab"
+          aria-selected={s.index === pick}
+          aria-controls="r-anatomy r-body"
+          tabIndex={s.index === pick ? 0 : -1}
+          onClick={() => onPick(s.index)}
+        >
+          {labels[j]}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** A thin model's Anatomy: its map and key, its regions (and Imports | Exports) beside the selected one's fields. */
+function Parts({ model, selected, onSelect }: { model: AnyLayoutModel; selected: string | null; onSelect: (id: string | null) => void }): JSX.Element {
+  const region = selected === null ? undefined : model.regions.find((r) => r.id === selected)
+  return (
     <>
-      <MapAndKey model={model} selected={selected} onSelect={setSelected} />
+      <MapAndKey model={model} selected={selected} onSelect={onSelect} />
       <div className="r-regions">
         <div className="r-tables">
-          <RegionsTable model={model} selected={selected} onSelect={setSelected} />
+          <RegionsTable model={model} selected={selected} onSelect={onSelect} />
           <ImportsExports model={model} />
         </div>
         {region ? <RegionDetail region={region} model={model} /> : <p className="r-cap">Select a region in the map or the table for its fields.</p>}
       </div>
-      <HexExplorer source={source} size={size} layout={model} at={region?.file ? region.file.offset : undefined} />
+    </>
+  )
+}
+
+const withBytes = (m: AnyLayoutModel | null | undefined) => (m?.regions ?? []).filter((r) => r.file?.size)
+
+function Page({ data, slots, proxy, showView }: { data: Data; slots: Slots; proxy: FrameProxy; showView: (v: string) => void }): JSX.Element {
+  const { model, hashes, strings, held, walked } = data
+  const size = hashes.file_size
+  const slices = useMemo(() => slicesOf(model), [model])
+  const fat = model.format === 'macho-fat'
+  // a universal file: the chosen member (its arch table index), its model, and where its bytes start in the file
+  const [pick, setPick] = useState<number | null>(() => firstSlice(slices, walked))
+  const slice = fat ? slices.find((s) => s.index === pick) : undefined
+  const member = fat ? (slice?.layout ?? null) : model
+  const base = slice?.offset ?? 0
+  const whole = useMemo(() => (slice && inFile(model, slice)) || model, [model, slice])
+  const [selected, setSelected] = useState<string | null>(null) // a region of `member`
+  const [outer, setOuter] = useState<string | null>(null) // a region of the container
+  const [opened, setOpened] = useState<number | undefined>(undefined)
+  const proxied = useSyncExternalStore(proxy.subscribe, proxy.available)
+  const source = useMemo(() => pageSource(`page:${hashes.sha256}`, held, size, proxied ? proxy : null), [hashes.sha256, held, size, proxied, proxy])
+  const region = selected === null ? undefined : member?.regions.find((r) => r.id === selected)
+  const outerRegion = outer === null ? undefined : model.regions.find((r) => r.id === outer)
+  // of report.py's markup, only the chosen member's parts are shown
+  useEffect(() => {
+    if (!fat) return
+    for (const e of Array.from(document.querySelectorAll<HTMLElement>('[data-slice]'))) e.hidden = e.dataset.slice !== String(pick)
+  }, [fat, pick])
+  const choose = (i: number) => {
+    setPick(i)
+    setSelected(null)
+  }
+  // one selection at a time: a container region (a member's chooses that member) or a region of the member
+  const selectOuter = (id: string | null) => {
+    setOuter(id)
+    setSelected(null)
+    const s = slices.find((x) => `slice:${x.index}` === id)
+    if (s && s.index !== pick) choose(s.index)
+  }
+  const selectInner = (id: string | null) => {
+    setSelected(id)
+    setOuter(null)
+  }
+  /** A string's offset: its region selected (in the member that holds it, chosen), the Hex view shown there. */
+  const open = (off: number) => {
+    const s = fat ? slices.find((x) => x.layout && off >= x.offset && off < x.offset + x.size) : undefined
+    if (s) {
+      if (s.index !== pick) choose(s.index)
+      selectInner(ownerOf(withBytes(s.layout), off - s.offset)?.id ?? null)
+    } else if (fat) selectOuter(ownerOf(withBytes(model), off)?.id ?? null)
+    else selectInner(ownerOf(withBytes(model), off)?.id ?? null)
+    setOpened(off)
+    showView('hex')
+  }
+  const at = region?.file ? region.file.offset + base : outerRegion?.file?.offset
+  return (
+    <>
+      {fat && slots.slices && createPortal(<SliceSwitch slices={slices} pick={pick} onPick={choose} />, slots.slices)}
+      {fat && (
+        <section className="r-container" aria-label="the universal file" data-testid="container">
+          <p className="r-cap">
+            A universal file of {slices.length} member{slices.length === 1 ? '' : 's'}; the switch above the tabs chooses the one shown below.
+          </p>
+          <MapAndKey model={model} selected={outer} onSelect={selectOuter} />
+          {outerRegion && <RegionDetail region={outerRegion} model={model} />}
+        </section>
+      )}
+      {member ? (
+        <section className="r-member" data-testid="member" data-slice-shown={pick ?? undefined}>
+          <Parts key={pick ?? -1} model={member} selected={selected} onSelect={selectInner} />
+        </section>
+      ) : (
+        <p className="r-cap" data-testid="member-reason">
+          This member is not read{slice?.reason ? `: ${slice.reason}` : '.'}
+        </p>
+      )}
+      <HexExplorer source={source} size={size} layout={whole} at={at} />
       {createPortal(<HashesCard hashes={hashes} />, slots.hashes)}
-      {createPortal(<Strings data={strings} layout={model} onOpen={open} />, slots.strings)}
-      {createPortal(<HexExplorer source={source} size={size} layout={model} at={opened} />, slots.hex)}
+      {createPortal(<Strings data={strings} layout={whole} onOpen={open} />, slots.strings)}
+      {createPortal(<HexExplorer source={source} size={size} layout={whole} at={opened} />, slots.hex)}
     </>
   )
 }
@@ -246,6 +349,13 @@ if (el && model && hashes && strings && prefix && nav && group && hs && ss && xs
   tablist(nav)
   const showView = views(group)
   const held = prefix.offset === 0 ? decode(prefix.base64) : new Uint8Array(0)
-  const data = { model, hashes, strings, held }
-  createRoot(el).render(<Page data={data} slots={{ hashes: hs, strings: ss, hex: xs }} proxy={new FrameProxy()} showView={showView} />)
+  // the members report.py marks as walked (`data-walk="1"` beside `data-slice`): the switch starts at the first
+  const walked = new Set(Array.from(document.querySelectorAll<HTMLElement>('[data-slice][data-walk="1"]'), (e) => Number(e.dataset.slice)))
+  const data = { model, hashes, strings, held, walked }
+  let sl: Element | null = null
+  if (model.format === 'macho-fat') {
+    sl = document.createElement('div')
+    nav.before(sl)
+  }
+  createRoot(el).render(<Page data={data} slots={{ hashes: hs, strings: ss, hex: xs, slices: sl }} proxy={new FrameProxy()} showView={showView} />)
 }
