@@ -19,8 +19,8 @@ import {
   type SlotCounts,
 } from './scale'
 
-// A disk ↔ memory map of a file's layout model (ELF, PE, Mach-O; a universal file's container has a file column
-// only): file column left, memory column right, connectors from each loader-mapped segment's file bytes (an ELF LOAD,
+// A disk ↔ memory map of a file's layout model (ELF, PE, Mach-O; a universal file's container maps nothing, so its map
+// is the file column alone, full width): file column left, memory column right, connectors from each loader-mapped segment's file bytes (an ELF LOAD,
 // a PE section, a Mach-O segment) to where they land in memory. Draws facts only; inferences arrive from the host as
 // `highlights` and are drawn as a dashed outline + tooltip ("inferred: …"). Imports nothing outside this folder.
 //
@@ -75,7 +75,7 @@ function Legend({ grouped, inferred, format }: { grouped: boolean; inferred: boo
       <li><i className="lm-sw code" />code (X)</li>
       <li><i className="lm-sw data" />data</li>
       <li><i className="lm-sw noload" />not loaded</li>
-      {fat ? <li><i className="lm-sw data" />member (a program of its own)</li> : <li><i className="lm-sw load" />{(format && LOAD_WORD[format]) || 'LOAD segment'}</li>}
+      {fat ? <li><i className="lm-sw data" />member (a Mach-O file of its own)</li> : <li><i className="lm-sw load" />{(format && LOAD_WORD[format]) || 'LOAD segment'}</li>}
       <li><i className="lm-sw gap" />gap (uncovered)</li>
       {slack && <li><i className="lm-sw slack" />{slack}</li>}
       <li><i className="lm-sw overlay" />overlay (after the last covered byte)</li>
@@ -538,8 +538,10 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
   const ctx: Ctx = useMemo(() => ({ HEAD, narrow, uid, byId, format }), [HEAD, narrow, uid, byId, format])
 
   const W = width
+  // a universal file's container maps nothing (each member maps its own): the file column alone, full width
+  const fileOnly = model.format === 'macho-fat' && !lay.mem.length
   const gutter = clamp(W * 0.14, 34, 140)
-  const colW = Math.max(40, (W - gutter) / 2)
+  const colW = fileOnly ? W : Math.max(40, (W - gutter) / 2)
   const memX = colW + gutter // the file column starts at x 0 and ends at colW
   const H = HEAD + colH + FOOT
 
@@ -768,8 +770,7 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
   const narrowHead = (title: string, column: Column) => (scaleNote(column) ? `${title}, ${scaleNote(column)}` : title)
   // the model has no loader mappings (no LOAD read, e.g. ET_REL or a cut-off table): the column shows section addresses
   const loaded = model.mappings.length > 0
-  // a universal file's container: its members map themselves, the container maps nothing
-  const memTitle = loaded ? 'Memory (from headers)' : model.format === 'macho-fat' ? 'Memory (each member maps its own)' : 'Section addresses (no loader mappings)'
+  const memTitle = loaded ? 'Memory (from headers)' : 'Section addresses (no loader mappings)'
   const headTip = (title: string, sub: string) => (sub ? `${title} · ${sub}` : title)
 
   // readout: hovered/focused first, else the entry or a group band if picked last, else the host's selection
@@ -856,21 +857,25 @@ export function LayoutMap({ model, highlights = NO_MARKS, selected = null, onSel
             <title>{headTip('File on disk', fileSub)}</title>
             {fit(narrow ? narrowHead('File', 'file') : 'File on disk', colW)}
           </text>
-          <text x={memX + 2} y={16} className="lm-head">
-            <title>{headTip(memTitle, memLine)}</title>
-            {fit(narrow ? narrowHead(loaded ? 'Memory' : 'Addresses', 'mem') : memTitle, colW)}
-          </text>
+          {!fileOnly && (
+            <text x={memX + 2} y={16} className="lm-head">
+              <title>{headTip(memTitle, memLine)}</title>
+              {fit(narrow ? narrowHead(loaded ? 'Memory' : 'Addresses', 'mem') : memTitle, colW)}
+            </text>
+          )}
           {!narrow && (
             <>
               <text x={2} y={31} className="lm-t dim">
                 {fit(fileSub, colW)}
               </text>
-              <text x={memX + 2} y={31} className="lm-t dim">
-                {fit(memLine, colW)}
-              </text>
+              {!fileOnly && (
+                <text x={memX + 2} y={31} className="lm-t dim">
+                  {fit(memLine, colW)}
+                </text>
+              )}
             </>
           )}
-          {!lay.mem.length && (
+          {!lay.mem.length && !fileOnly && (
             <text x={memX + 4} y={HEAD + 16} className="lm-t dim">
               {fit('nothing mapped', colW)}
             </text>

@@ -9,9 +9,11 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX, t
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import type { HashesData, StringsData } from '../viewer/content'
-import type { HexSource } from '../viewer/kit'
+import { InertText, type HexSource } from '../viewer/kit'
 import { LayoutKey, LayoutMap, type LayoutKeyInfo } from '../viewer/LayoutMap'
 import type { AnyLayoutModel, Slice3 } from '../viewer/model'
+import { showInvisible } from '../viewer/invisible'
+import { toHex } from '../viewer/scale'
 import { firstSlice, inFile, sliceLabels, slicesOf } from '../viewer/slices'
 import { HashesCard, HexExplorer, ImportsExports, RegionDetail, RegionsTable, Strings } from '../viewer/views'
 import { ownerOf } from '../viewer/views/strings/stringsModel'
@@ -224,7 +226,7 @@ function Page({ data, slots, proxy, showView }: { data: Data; slots: Slots; prox
   // of report.py's markup, only the chosen member's parts are shown
   useEffect(() => {
     if (!fat) return
-    for (const e of Array.from(document.querySelectorAll<HTMLElement>('[data-slice]'))) e.hidden = e.dataset.slice !== String(pick)
+    for (const e of Array.from(document.querySelectorAll<HTMLElement>('#r-anatomy [data-slice], #r-body [data-slice]'))) e.hidden = e.dataset.slice !== String(pick)
   }, [fat, pick])
   const choose = (i: number) => {
     setPick(i)
@@ -267,11 +269,16 @@ function Page({ data, slots, proxy, showView }: { data: Data; slots: Slots; prox
       )}
       {member ? (
         <section className="r-member" data-testid="member" data-slice-shown={pick ?? undefined}>
+          {slice && (
+            <p className="r-cap" data-testid="member-offsets">
+              File offsets below are from this member&rsquo;s first byte (it starts at {toHex(slice.offset)}); Hex shows offsets in the whole file.
+            </p>
+          )}
           <Parts key={pick ?? -1} model={member} selected={selected} onSelect={selectInner} />
         </section>
       ) : (
         <p className="r-cap" data-testid="member-reason">
-          This member is not read{slice?.reason ? `: ${slice.reason}` : '.'}
+          <InertText text={`This member is not read${slice?.reason ? `: ${showInvisible(slice.reason)}` : '.'}`} />
         </p>
       )}
       <HexExplorer source={source} size={size} layout={whole} at={at} />
@@ -349,8 +356,8 @@ if (el && model && hashes && strings && prefix && nav && group && hs && ss && xs
   tablist(nav)
   const showView = views(group)
   const held = prefix.offset === 0 ? decode(prefix.base64) : new Uint8Array(0)
-  // the members report.py marks as walked (`data-walk="1"` beside `data-slice`): the switch starts at the first
-  const walked = new Set(Array.from(document.querySelectorAll<HTMLElement>('[data-slice][data-walk="1"]'), (e) => Number(e.dataset.slice)))
+  // the members report.py marks as walked (`data-walk="1"` on the member's listing block): the switch starts at the first
+  const walked = new Set(Array.from(document.querySelectorAll<HTMLElement>('#r-body [data-slice][data-walk="1"]'), (e) => Number(e.dataset.slice)))
   const data = { model, hashes, strings, held, walked }
   let sl: Element | null = null
   if (model.format === 'macho-fat') {

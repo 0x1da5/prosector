@@ -43,7 +43,7 @@ function jsonText(v: unknown): string {
 }
 
 /** `html` (a page `prosector report` wrote) with its layout data replaced by `model`; for a universal file, each member
- * a facts block and a listing block (`data-slice`), `walked` marked `data-walk="1"`. */
+ * a facts block and a listing block (`data-slice`); each listing block carries `data-walk` ("1" for `walked`). */
 export function swapModel(html: string, model: LayoutModel3, walked: number[] = []): string {
   const open = '<script type="application/json" id="prosector-layout-data">'
   const at = html.indexOf(open)
@@ -54,7 +54,7 @@ export function swapModel(html: string, model: LayoutModel3, walked: number[] = 
     const walk = walked.includes(s.index) ? '1' : '0'
     const name = s.layout?.machine_name ?? 'not read'
     out = out
-      .replace('<div class="r-views"', `<dl class="r-facts" data-slice="${s.index}" data-walk="${walk}"><dt>member</dt><dd>${s.index} ${name}</dd></dl>\n<div class="r-views"`)
+      .replace('<div class="r-views"', `<dl class="r-facts" data-slice="${s.index}"><dt>member</dt><dd>${s.index} ${name}</dd></dl>\n<div class="r-views"`)
       .replace('<div id="r-view-disassembly" class="r-view">', `<div id="r-view-disassembly" class="r-view">\n<p class="r-cap" data-slice="${s.index}" data-walk="${walk}">listing of member ${s.index}</p>`)
   }
   return out

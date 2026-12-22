@@ -197,8 +197,16 @@ export type Export3 = {
 }
 
 /** The Mach-O header's fields the model carries, by name (`EXECUTE`, `PIE`…); `header_addr` is the address of the
- * segment that maps the header (null in an object file). */
-export type MachoInfo = { filetype: string; flags: string[]; cputype: string; cpusubtype: string; header_addr: string | null }
+ * segment that maps the header (null in an object file); `thread_states`: each flavor / count / state triple of
+ * `LC_THREAD` and `LC_UNIXTHREAD`, in order, with its pc when the state is the CPU type's. */
+export type MachoInfo = {
+  filetype: string
+  flags: string[]
+  cputype: string
+  cpusubtype: string
+  header_addr: string | null
+  thread_states?: { cmd: string; flavor: string; count: number; pc: string | null }[]
+}
 
 /** One member of a universal file, by its arch table entry; `layout` is the member read as a file of its own (offsets
  * from its first byte: the page adds `offset`), null with a `reason` when it is not read. */

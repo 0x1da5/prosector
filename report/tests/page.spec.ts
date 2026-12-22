@@ -309,7 +309,16 @@ test.describe('real pages', () => {
     await expect(container).toContainText('A universal file of 2 members')
     await expect(container.locator('[data-region="slice:0"][data-column="file"]')).toBeVisible()
     await expect(container.locator('[data-region="fat_header"][data-column="file"]')).toHaveCount(1)
-    await expect(container.locator('svg text.lm-head', { hasText: 'Memory (each member maps its own)' })).toBeVisible()
+    // the container maps nothing: its map is the file column alone
+    await expect(container.locator('svg text.lm-head')).toHaveCount(1)
+    await expect(container.locator('svg text.lm-head')).toContainText('File on disk')
+    await expect(container).not.toContainText('nothing mapped')
+    await container.locator('details.r-key summary').click()
+    await expect(container.locator('.lm-key')).toContainText('member (a Mach-O file of its own)')
+    // the member's own offsets are said to be its own
+    await expect(member(page).getByTestId('member-offsets')).toHaveText(
+      `File offsets below are from this member\u2019s first byte (it starts at 0x${SLICE_AT(1).toString(16)}); Hex shows offsets in the whole file.`,
+    )
     // the member's map; its region's bytes in Hex at the member's offset plus its own
     await member(page).locator('[data-region="sect:1.0"][data-column="file"]').click()
     await expect(member(page).getByTestId('layout-detail').locator('.lm-detail-name')).toHaveText('__TEXT,__text')
@@ -373,7 +382,7 @@ test.describe('real pages', () => {
     await ie.getByRole('tab', { name: /Exports/ }).click()
     await expect(ie.getByTestId('exp-row').nth(1)).toContainText('_<b>')
     await sw(page).getByRole('tab').nth(1).click()
-    await expect(anatomy.getByTestId('member-reason')).toContainText('no Mach-O header <b>')
+    await expect(anatomy.getByTestId('member-reason')).toHaveText('This member is not read: no Mach-O header <b>⟨U+202E⟩')
     await expect(page.locator('[data-testid="slice-switch"] b, svg.lm-svg b, [data-testid="imports-exports"] b, [data-testid="regions-table"] b, [data-testid="layout-detail"] b, [data-testid="member-reason"] b')).toHaveCount(0)
     expect(problems).toEqual([])
   })
