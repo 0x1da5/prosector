@@ -1,12 +1,20 @@
-"""Builds the `format-inspector/layout@1` model from ELF headers and the `@2` model from PE headers. Facts only;
-pure function of the bytes."""
+"""Builds the `format-inspector/layout@1` model from ELF headers, the `@2` model from PE headers and the `@3` model
+from Mach-O headers (`macho.py`). Facts only; pure function of the bytes."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from . import pe
+from . import macho, pe
 from ._meta import MAX_NAME, MAX_SECTION_REGIONS, SCHEMA, SCHEMA_2, SCHEMA_3, __version__
+from ._model import Errors as _Errors
+from ._model import Region
+from ._model import clip as _clip
+from ._model import gaps_and_overlay as _gaps_and_overlay
+from ._model import hexs as _hex
+from ._model import named as _named
+from ._model import region as _region
+from ._model import sort_key as _sort_key
 from .elf import (
     ET_REL,
     PT_LOAD,
@@ -26,9 +34,7 @@ from .elf import (
 
 PAGE_SIZE = 4096
 MAX_SEGMENT_REGIONS = 3000  # each LOAD can add up to 4 regions (segment, 2 slack, zero-fill)
-MAX_GAPS = 500
 MAX_JSON_INT = 2**53 - 1
-MAX_ERRORS = 200  # whole model stays well under the 20000-region cap
 
 _ET = {0: "NONE", 1: "REL", 2: "EXEC", 3: "DYN", 4: "CORE"}
 _MACHINES = {
@@ -48,67 +54,9 @@ _SHT = {
     0x6FFFFFFD: "VERDEF", 0x6FFFFFFE: "VERNEED", 0x6FFFFFFF: "VERSYM",
 }  # fmt: skip
 
-Region = dict[str, Any]
-
-
-def _hex(n: int) -> str:
-    return f"0x{n:x}"
-
-
-def _named(table: dict[int, str], n: int) -> str:
-    return table.get(n) or _hex(n)
-
-
-def _clip(off: int, size: int, fsize: int) -> tuple[int, int] | None:
-    """The part of [off, off+size) inside the file, or None when empty."""
-    if size <= 0 or off < 0 or off >= fsize:
-        return None
-    return off, min(off + size, fsize) - off
-
-
-def _region(
-    rid: str,
-    kind: str,
-    name: str,
-    file: tuple[int, int] | None = None,
-    mem: tuple[int, int] | None = None,
-    perms: str | None = None,
-    attrs: dict[str, Any] | None = None,
-) -> Region:
-    return {
-        "id": rid,
-        "kind": kind,
-        "name": name,
-        "file": None if file is None else {"offset": file[0], "size": file[1]},
-        "mem": None if mem is None else {"addr": _hex(mem[0]), "size": _hex(mem[1])},
-        "perms": perms,
-        "attrs": attrs or {},
-    }
-
 
 def _perms(flags: int) -> str:
     return ("R" if flags & 4 else "-") + ("W" if flags & 2 else "-") + ("X" if flags & 1 else "-")
-
-
-class _Errors:
-    def __init__(self) -> None:
-        self.items: list[str] = []
-        self._seen: set[str] = set()
-        self._dropped = 0
-
-    def add(self, msg: str) -> None:
-        if msg in self._seen:
-            return
-        self._seen.add(msg)
-        if len(self.items) < MAX_ERRORS:
-            self.items.append(msg)
-        else:
-            self._dropped += 1
-
-    def result(self) -> list[str]:
-        if self._dropped:
-            return [*self.items, f"{self._dropped} more errors not listed"]
-        return list(self.items)
 
 
 def _section_name(data: bytes, strtab: Shdr | None, sh: Shdr, errs: _Errors) -> str:
@@ -139,46 +87,6 @@ def _base(file_size: int, errors: list[str]) -> dict[str, Any]:
     }
 
 
-def _merge(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    """Merge half-open [start, end) intervals."""
-    out: list[tuple[int, int]] = []
-    for s, e in sorted(intervals):
-        if out and s <= out[-1][1]:
-            if e > out[-1][1]:
-                out[-1] = (out[-1][0], e)
-        else:
-            out.append((s, e))
-    return out
-
-
-def _gaps_and_overlay(
-    covered: list[tuple[int, int]], fsize: int, regions: list[Region], limits: list[dict[str, Any]]
-) -> None:
-    """Add a `gap` region for each run of bytes no covered range holds, and the `overlay` past the last one."""
-    merged = _merge(covered)
-    last_end = merged[-1][1] if merged else 0
-    gaps: list[tuple[int, int]] = []
-    pos = 0
-    for s0, e0 in merged:
-        if s0 > pos:
-            gaps.append((pos, s0 - pos))
-        pos = max(pos, e0)
-    for n, g in enumerate(gaps[:MAX_GAPS]):
-        regions.append(_region(f"gap:{n}", "gap", "gap", g))
-    if len(gaps) > MAX_GAPS:
-        limits.append({"what": "gaps", "shown": MAX_GAPS, "total": len(gaps)})
-    if last_end < fsize:
-        regions.append(_region("range:overlay", "overlay", "overlay", (last_end, fsize - last_end)))
-
-
-def _sort_key(r: Region) -> tuple[bool, int, int, str]:
-    """Regions by file offset, then address, then id; regions with no file range last."""
-    addr = int(r["mem"]["addr"], 16) if r["mem"] else 0
-    return (r["file"] is None, r["file"]["offset"] if r["file"] else 0, addr, r["id"])
-
-
-_MACHO_MAGICS = (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe")
-# [loader.h MH_MAGIC, MH_CIGAM, MH_MAGIC_64, MH_CIGAM_64]
 _SCHEMA_IDS = {1: SCHEMA, 2: SCHEMA_2, 3: SCHEMA_3}
 
 
@@ -190,14 +98,12 @@ def layout(data: bytes, schema: int | None = None) -> dict[str, Any]:
     `errors` / `limits`."""
     if schema not in (None, 1, 2, 3):
         raise ValueError(f"schema must be 1, 2 or 3, not {schema!r}")
-    if data[:4] in _MACHO_MAGICS:
+    if macho.is_macho(data):
         if schema in (1, 2):
             m = _base(len(data), ["a Mach-O file needs format-inspector/layout@3 (--schema 3)"])
             m["schema"] = _SCHEMA_IDS[schema]
             return m
-        m = _base(len(data), ["Mach-O reading lands in Task 2"])  # placeholder until the reader exists
-        m.update({"schema": SCHEMA_3, "format": "macho"})
-        return m
+        return macho.layout_thin(data, pe.Budget())
     if pe.is_pe(data):
         if schema == 1:
             return _base(len(data), ["a PE file needs format-inspector/layout@2 (--schema 2)"])
